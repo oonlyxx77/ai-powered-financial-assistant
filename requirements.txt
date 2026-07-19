@@ -1,0 +1,15 @@
+# --- core pipeline (required to run tests offline) ---
+numpy>=1.26
+
+# --- API layer ---
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+
+# --- testing ---
+pytest>=8.0
+
+# --- real providers (only needed when PROVIDER_MODE=openai) ---
+# NOTE: the OpenAI SDK + model names move fast. Verify the current version and
+# model identifiers in the official docs before pinning for real use.
+openai>=1.30
