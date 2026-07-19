@@ -1,0 +1,43 @@
+"""Central configuration.
+
+Deliberately uses plain os.getenv + a dataclass (not pydantic-settings) so the
+core pipeline has ZERO heavy dependencies and can run/test fully offline.
+
+The one setting that matters most in Phase 0 is PROVIDER_MODE:
+  - "fake"   -> deterministic offline embedder/LLM. No API keys, no network.
+  - "openai" -> real embedding model + real LLM (you supply OPENAI_API_KEY).
+
+Everything else in the codebase is written against interfaces, so flipping this
+one value is the ONLY change needed to go from offline demo to real models.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Settings:
+    provider_mode: str = os.getenv("PROVIDER_MODE", "fake")  # "fake" | "openai"
+
+    # Chunking
+    chunk_size_chars: int = int(os.getenv("CHUNK_SIZE_CHARS", "800"))
+    chunk_overlap_chars: int = int(os.getenv("CHUNK_OVERLAP_CHARS", "120"))
+
+    # Retrieval
+    top_k: int = int(os.getenv("TOP_K", "5"))
+
+    # Fake embedder dimensionality (only used in fake mode)
+    fake_embed_dim: int = int(os.getenv("FAKE_EMBED_DIM", "256"))
+
+    # Real provider settings (only read in openai mode)
+    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
+    llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+
+    # Where Phase 0 sample documents live
+    data_dir: str = os.getenv("DATA_DIR", "data")
+
+
+def get_settings() -> Settings:
+    return Settings()
