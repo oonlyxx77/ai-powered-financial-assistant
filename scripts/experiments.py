@@ -2,10 +2,10 @@
 Phase 0 study experiments.
 
 Run ALL of them:
-    python -m app.exp.experiments
+    python -m scripts.experiments
 
 Run just one (1-4):
-    python -m app.exp.experiments 1
+    python -m scripts.experiments 1
 
 These all use fake providers, so they run fully offline with no API key.
 The goal is NOT to read the output once — it's to CHANGE a line, re-run, and
@@ -17,12 +17,10 @@ import sys
 from pathlib import Path
 
 # --- make `app` importable no matter how this script is launched -------------
-# This file lives in <project_root>/app/exp/experiments.py, so the project root
-# is three levels up. Putting it on sys.path means `from app...` works whether
-# you run:  python -m app.exp.experiments   OR   python path/to/experiments.py
-# This block MUST come before the `from app...` imports below, otherwise the
-# direct-file-path form fails on the very first import.
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+# This file lives in <project_root>/<somefolder>/experiments.py, so the project
+# root is its parent's parent. Putting it on sys.path means `from app...` works
+# whether you run:  python -m scripts.experiments   OR   python path/to/file.py
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 # Anchor the sample-data folder to the project root so experiments 2-4 load the
@@ -30,28 +28,18 @@ if str(_PROJECT_ROOT) not in sys.path:
 _DATA_DIR = str(_PROJECT_ROOT / "data")
 # -----------------------------------------------------------------------------
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from app.config import Settings  # noqa: E402
-from app.pipeline import ResearchPipeline  # noqa: E402
-from app.providers.embeddings import FakeEmbedder  # noqa: E402
-from app.report import build_prompt  # noqa: E402
+from app.config import Settings
+from app.pipeline import ResearchPipeline
+from app.providers.embeddings import FakeEmbedder
+from app.report import build_prompt
 
 
 def _header(n: int, title: str) -> None:
     print("\n" + "=" * 70)
     print(f"EXPERIMENT {n}: {title}")
     print("=" * 70)
-
-
-def _print_vector(label: str, vec: list[float], per_line: int = 10) -> None:
-    """Dump every dimension of a vector, 10 per line, prefixed by its index."""
-    nonzero = sum(1 for x in vec if x != 0.0)
-    print(f"{label}  (dim={len(vec)}, {nonzero} non-zero)")
-    for start in range(0, len(vec), per_line):
-        row = " ".join(f"{x:6.3f}" for x in vec[start:start + per_line])
-        print(f"  [{start:>3}] {row}")
-    print()
 
 
 # ---------------------------------------------------------------------------
@@ -71,12 +59,11 @@ def experiment_1() -> None:
     def cos(i: int, j: int) -> float:
         return float(np.dot(vecs[i], vecs[j]))
 
-    print(f"vector length (dimensions): {len(vecs[0])}\n")
-    for i, (sentence, vec) in enumerate(zip(sentences, vecs)):
-        _print_vector(f"sentence {i}: {sentence!r}", vec)
-
-    print(f"  sim(0,1) two finance sentences : {cos(0, 1):.3f}   <- HIGH")
-    print(f"  sim(0,2) finance vs weather    : {cos(0, 2):.3f}   <- LOW")
+    print(f"vector length (dimensions): {len(vecs[0])}")
+    print(f"first 8 numbers of sentence 0: {[round(x,2) for x in vecs[0][:8]]}")
+    print()
+    print(f"  sim(0,1) two finance sentences : {cos(0,1):.3f}   <- HIGH")
+    print(f"  sim(0,2) finance vs weather    : {cos(0,2):.3f}   <- LOW")
     print()
     print("WHAT TO NOTICE: an embedding is just a list of numbers. Sentences")
     print("that share words/meaning point in a similar direction, so their")
@@ -91,50 +78,26 @@ def experiment_2() -> None:
     """Similarity search = score the query against every chunk, take top-k."""
     _header(2, "Retrieval = rank all chunks by similarity to the query")
 
+    p = ResearchPipeline(Settings(provider_mode="fake", data_dir=_DATA_DIR))
+    n = p.ingest("AAPL")
+    print(f"ingested {n} chunks for AAPL\n")
+
     queries = [
         "regulatory and china supply chain risks",
         "growth opportunities in services and india",
-        "I am doing test",
     ]
-
-    # TRY: edit these three numbers and re-run.
-    chunk_sizes = (120, 800, 5000)
-
-    for size in chunk_sizes:
-        p = ResearchPipeline(
-            Settings(
-                provider_mode="fake",
-                data_dir=_DATA_DIR,
-                chunk_size_chars=size,
-                chunk_overlap_chars=min(50, size // 4),
-            )
-        )
-        n = p.ingest("AAPL")
-        print("=" * 70)
-        print(f"chunk_size={size}  ->  ingested {n} chunks for AAPL")
-        print("=" * 70)
-
-        for q in queries:
-            qv = p.embedder.embed([q])[0]
-            results = p.vector_store.search(qv, k=3)
-            print(f"QUERY: {q}")
-            for rc in results:
-                # Print the TEXT, not just the source label: at small chunk
-                # sizes many chunks share one section label, so labels alone
-                # would look like duplicates.
-                preview = " ".join(rc.chunk.text.split())[:60]
-                print(f"   {rc.score:.3f}  [{rc.chunk.source}]")
-                print(f'          "{preview}..."')
-            print()
+    for q in queries:
+        qv = p.embedder.embed([q])[0]
+        results = p.vector_store.search(qv, k=3)
+        print(f"QUERY: {q}")
+        for rc in results:
+            print(f"   {rc.score:.3f}  {rc.chunk.source}")
+        print()
 
     print("WHAT TO NOTICE: same documents, different query -> different chunks")
     print("rise to the top. The risk query surfaces 'Key Risks'; the growth")
     print("query surfaces 'Key Opportunities'. Nothing changed but the wording.")
-    print()
-    print("AND: watch what chunk_size does to the SAME query. Tiny chunks score")
-    print("high on slivers with no context; huge chunks return one blob that")
-    print("'wins' every query because it contains everything.")
-    print("\nTRY: write your own query, bump k to 5, or edit chunk_sizes above.")
+    print("\nTRY: write your own query, or bump k to 5 to see more of the ranking.")
 
 
 # ---------------------------------------------------------------------------
@@ -156,8 +119,7 @@ def experiment_3() -> None:
     print(user)
     print("----- END PROMPT -----\n")
     print("WHAT TO NOTICE: the model is NOT querying a database. The retrieved")
-    print(
-        "chunks are literally concatenated into the prompt as [S1], [S2], ...")
+    print("chunks are literally concatenated into the prompt as [S1], [S2], ...")
     print("Everything you improve in Phase 1 (better chunks, better retrieval,")
     print("better instructions) is about making THIS STRING better.")
     print("\nTRY: change k above from 3 to 1, then to 6, and watch the prompt")
@@ -172,7 +134,7 @@ def experiment_4() -> None:
 
     query = "regulatory and china supply chain risks"
 
-    for size in (120, 300, 800, 1500, 5000):
+    for size in (120, 800, 5000):
         settings = Settings(
             provider_mode="fake",
             data_dir=_DATA_DIR,
@@ -184,8 +146,7 @@ def experiment_4() -> None:
         qv = p.embedder.embed([query])[0]
         top = p.vector_store.search(qv, k=1)[0]
         preview = top.chunk.text[:90].replace("\n", " ")
-        print(
-            f"chunk_size={size:<5} -> {n:>2} chunks | top score {top.score:.3f}")
+        print(f"chunk_size={size:<5} -> {n:>2} chunks | top score {top.score:.3f}")
         print(f"                     top chunk: \"{preview}...\"")
         print()
 
@@ -197,8 +158,7 @@ def experiment_4() -> None:
     print("\nTRY: add 300 and 1500 to the size list and compare.")
 
 
-EXPERIMENTS = {1: experiment_1, 2: experiment_2,
-               3: experiment_3, 4: experiment_4}
+EXPERIMENTS = {1: experiment_1, 2: experiment_2, 3: experiment_3, 4: experiment_4}
 
 
 def main() -> None:

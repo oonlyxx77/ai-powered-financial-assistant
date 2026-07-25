@@ -27,6 +27,12 @@ class Settings:
     # Retrieval
     top_k: int = int(os.getenv("TOP_K", "5"))
 
+    # Phase 1: retrieval strategy + knobs
+    # "dense" | "keyword" | "hybrid" | "hybrid_rerank"
+    retrieval_strategy: str = os.getenv("RETRIEVAL_STRATEGY", "hybrid")
+    fetch_k: int = int(os.getenv("FETCH_K", "20"))   # candidates before rerank/fuse
+    rrf_k: int = int(os.getenv("RRF_K", "60"))       # reciprocal-rank-fusion constant
+
     # Fake embedder dimensionality (only used in fake mode)
     fake_embed_dim: int = int(os.getenv("FAKE_EMBED_DIM", "256"))
 

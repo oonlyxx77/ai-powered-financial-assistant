@@ -1,0 +1,30 @@
+{
+  "description": "Golden retrieval eval set. Each item: a question and the source section(s) that SHOULD be retrieved to answer it. Relevance is judged at the source-section level, which is robust to chunk-size changes. Hand-labeled; keep it small and honest.",
+  "examples": [
+    { "question": "What supply chain and regulatory risks does Apple face?", "relevant_sources": ["AAPL — Key Risks"] },
+    { "question": "Where does Apple see its main growth opportunities?", "relevant_sources": ["AAPL — Key Opportunities"] },
+    { "question": "How does Apple make money and what are its main segments?", "relevant_sources": ["AAPL — Business Overview"] },
+    { "question": "What is the latest news about Apple and EU regulation?", "relevant_sources": ["AAPL — Recent News Context"] },
+    { "question": "How much revenue did Apple report and what were the margins?", "relevant_sources": ["AAPL — Financial Highlights"] },
+    { "question": "What is the bull case for Apple's services business?", "relevant_sources": ["AAPL — Key Opportunities"] },
+
+    { "question": "What are the biggest risks to Microsoft's cloud business?", "relevant_sources": ["MSFT — Key Risks"] },
+    { "question": "How is Microsoft positioned to grow with AI and Azure?", "relevant_sources": ["MSFT — Key Opportunities"] },
+    { "question": "What are Microsoft's main business segments?", "relevant_sources": ["MSFT — Business Overview"] },
+    { "question": "What recent news affects Microsoft's Azure growth story?", "relevant_sources": ["MSFT — Recent News Context"] },
+    { "question": "Is Microsoft's capital spending on data centers a concern?", "relevant_sources": ["MSFT — Key Risks"] },
+
+    { "question": "Why is NVIDIA's data center revenue growing so fast?", "relevant_sources": ["NVDA — Key Opportunities", "NVDA — Business Overview"] },
+    { "question": "What risks does NVIDIA face from China export controls?", "relevant_sources": ["NVDA — Key Risks"] },
+    { "question": "What is NVIDIA's competitive moat?", "relevant_sources": ["NVDA — Business Overview"] },
+    { "question": "Is the AI chip demand for NVIDIA sustainable or cyclical?", "relevant_sources": ["NVDA — Key Risks", "NVDA — Recent News Context"] },
+    { "question": "What are analysts saying recently about NVIDIA demand?", "relevant_sources": ["NVDA — Recent News Context"] },
+
+    { "question": "How do interest rates affect JPMorgan's earnings?", "relevant_sources": ["JPM — Key Opportunities", "JPM — Key Risks"] },
+    { "question": "What credit and regulatory risks does JPMorgan face?", "relevant_sources": ["JPM — Key Risks"] },
+    { "question": "What are JPMorgan's main business segments?", "relevant_sources": ["JPM — Business Overview"] },
+    { "question": "What recent news concerns JPMorgan's net interest income?", "relevant_sources": ["JPM — Recent News Context"] },
+    { "question": "How is JPMorgan's stock typically valued?", "relevant_sources": ["JPM — Market Snapshot"] },
+    { "question": "What growth opportunities does JPMorgan have in wealth management?", "relevant_sources": ["JPM — Key Opportunities"] }
+  ]
+}
