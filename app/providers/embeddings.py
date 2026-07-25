@@ -75,3 +75,34 @@ class OpenAIEmbedder(Embedder):
     def embed(self, texts: list[str]) -> list[list[float]]:
         resp = self._client.embeddings.create(model=self._model, input=texts)
         return [d.embedding for d in resp.data]
+
+
+class LocalEmbedder(Embedder):
+    """Real, LOCAL embedding provider via sentence-transformers.
+
+    No API key, no network at inference time (the model downloads once on first
+    use, then runs on CPU). This is the recommended way to get REAL semantic
+    embeddings for the Phase 1 eval without paying per call.
+
+    Unlike FakeEmbedder (which only matches shared words), this understands
+    meaning: 'logistics disruption' lands near 'supply chain problems'. That is
+    exactly why dense/hybrid should overtake keyword once you switch to it.
+
+    Install:  pip install sentence-transformers
+    Default model 'all-MiniLM-L6-v2' is small (384-dim), fast on CPU, and a
+    solid, widely-used default. You can point at a stronger model later and
+    re-run the eval to measure the difference.
+    """
+
+    def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
+        from sentence_transformers import SentenceTransformer  # lazy import
+
+        self._model = SentenceTransformer(model_name)
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        vecs = self._model.encode(
+            texts,
+            normalize_embeddings=True,  # unit vectors -> dot product == cosine
+            convert_to_numpy=True,
+        )
+        return [v.tolist() for v in vecs]

@@ -30,7 +30,7 @@ def run(k: int, settings: Settings) -> None:
     chunks, store = build_corpus(TICKERS, settings, embedder)
 
     print(f"Corpus: {len(chunks)} chunks from {len(TICKERS)} tickers")
-    print(f"Eval set: {len(golden)} questions | provider_mode={settings.provider_mode}")
+    print(f"Eval set: {len(golden)} questions | embedder={settings.embedding_provider}")
     print(f"Metric cutoff: k={k}\n")
 
     header = f"{'strategy':<16} {'Hit@k':>7} {'Recall@k':>9} {'MRR':>7} {'nDCG@k':>7}"
@@ -73,8 +73,20 @@ def run(k: int, settings: Settings) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=int, default=5, help="top-k cutoff for metrics")
+    ap.add_argument(
+        "--embedder",
+        choices=["fake", "local", "openai"],
+        default="fake",
+        help="which embedder to score with. 'local' needs sentence-transformers; "
+        "'openai' needs OPENAI_API_KEY. Compare 'fake' vs 'local' to see the flip.",
+    )
     args = ap.parse_args()
-    run(k=args.k, settings=Settings(provider_mode="fake", data_dir="data"))
+    settings = Settings(
+        provider_mode="fake",          # LLM stays fake; eval doesn't use it
+        embedding_provider=args.embedder,
+        data_dir="data",
+    )
+    run(k=args.k, settings=settings)
 
 
 if __name__ == "__main__":

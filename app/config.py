@@ -36,6 +36,14 @@ class Settings:
     # Fake embedder dimensionality (only used in fake mode)
     fake_embed_dim: int = int(os.getenv("FAKE_EMBED_DIM", "256"))
 
+    # Embedder choice is INDEPENDENT of the LLM choice. You can run real local
+    # embeddings while keeping the fake LLM (perfect for the retrieval eval).
+    # "fake" | "openai" | "local"; defaults to provider_mode for back-compat.
+    embedding_provider: str = os.getenv(
+        "EMBEDDING_PROVIDER", os.getenv("PROVIDER_MODE", "fake")
+    )
+    local_embedding_model: str = os.getenv("LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+
     # Real provider settings (only read in openai mode)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
