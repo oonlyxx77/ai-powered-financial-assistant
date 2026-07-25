@@ -18,27 +18,40 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
-    provider_mode: str = os.getenv("PROVIDER_MODE", "fake")  # "fake" | "openai"
+    provider_mode: str = os.getenv(
+        "PROVIDER_MODE", "openai")  # "fake" | "openai"
 
     # Chunking
     chunk_size_chars: int = int(os.getenv("CHUNK_SIZE_CHARS", "800"))
     chunk_overlap_chars: int = int(os.getenv("CHUNK_OVERLAP_CHARS", "120"))
 
-    # Retrieval
+    # Retrievala
     top_k: int = int(os.getenv("TOP_K", "5"))
 
     # Phase 1: retrieval strategy + knobs
     # "dense" | "keyword" | "hybrid" | "hybrid_rerank"
     retrieval_strategy: str = os.getenv("RETRIEVAL_STRATEGY", "hybrid")
-    fetch_k: int = int(os.getenv("FETCH_K", "20"))   # candidates before rerank/fuse
-    rrf_k: int = int(os.getenv("RRF_K", "60"))       # reciprocal-rank-fusion constant
+    # candidates before rerank/fuse
+    fetch_k: int = int(os.getenv("FETCH_K", "20"))
+    # reciprocal-rank-fusion constant
+    rrf_k: int = int(os.getenv("RRF_K", "60"))
 
     # Fake embedder dimensionality (only used in fake mode)
     fake_embed_dim: int = int(os.getenv("FAKE_EMBED_DIM", "256"))
 
+    # Embedder choice is INDEPENDENT of the LLM choice. You can run real local
+    # embeddings while keeping the fake LLM (perfect for the retrieval eval).
+    # "fake" | "openai" | "local"; defaults to provider_mode for back-compat.
+    embedding_provider: str = os.getenv(
+        "EMBEDDING_PROVIDER", os.getenv("PROVIDER_MODE", "openai")
+    )
+    local_embedding_model: str = os.getenv(
+        "LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+
     # Real provider settings (only read in openai mode)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
-    embedding_model: str = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
+    embedding_model: str = os.getenv(
+        "EMBEDDING_MODEL", "text-embedding-3-small")
     llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
 
     # Where Phase 0 sample documents live

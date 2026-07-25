@@ -9,7 +9,12 @@ pydantic>=2.6
 # --- testing ---
 pytest>=8.0
 
-# --- real providers (only needed when PROVIDER_MODE=openai) ---
+# --- real providers (optional) ---
 # NOTE: the OpenAI SDK + model names move fast. Verify the current version and
 # model identifiers in the official docs before pinning for real use.
 openai>=1.30
+
+# Local embeddings (EMBEDDING_PROVIDER=local). Free, no API key, runs on CPU.
+# First run downloads the model (~90MB for all-MiniLM-L6-v2). Recommended for
+# the Phase 1 retrieval eval.
+sentence-transformers>=2.7
