@@ -102,12 +102,45 @@ tests/
   test_pipeline.py       # offline end-to-end tests
 ```
 
-## Next: Phase 1
+## Phase 1 — retrieval evaluation (current)
 
-1. Build a small labeled eval set (question → which chunk(s) are relevant).
-2. Measure baseline recall@k + MRR on the current naive retrieval.
-3. Add a `PgVectorStore` + hybrid (keyword + vector) search behind the existing
-   `VectorStore` interface; re-measure the lift.
-4. Add a faithfulness check (every claim supported by a retrieved chunk) — the
-   `test_every_citation_maps_to_a_retrieved_source` test is its seed.
+**Goal:** make retrieval measurably better and prove it with numbers.
+**Deliverable:** an eval harness that scores retrieval strategies on a labeled
+question set and prints a comparison table.
+
+### Run the eval
+
+```bash
+python -m eval.run          # comparison table across strategies
+python -m eval.run --k 3    # change the metric cutoff
+python -m tests.test_eval   # metric-correctness + harness sanity tests
 ```
+
+### What's here
+
+- A multi-company corpus (AAPL, MSFT, NVDA, JPM) so retrieval can actually fail
+  and metrics are meaningful (with ~6 chunks every metric is ~1.0 and useless).
+- A `Retriever` abstraction (`app/retrieval.py`) with four swappable strategies:
+  `dense`, `keyword` (BM25), `hybrid` (reciprocal rank fusion), `hybrid_rerank`.
+- A golden set (`eval/dataset.json`) — questions labeled with the source
+  section(s) that should be retrieved (source-level relevance).
+- Metrics (`eval/metrics.py`): Hit@k, Recall@k, MRR, nDCG@k, all unit-tested.
+- Pick the strategy the API uses via `RETRIEVAL_STRATEGY` (default `hybrid`).
+
+### Important: the numbers depend on a REAL embedder
+
+The offline harness uses the fake (lexical) embedder, so `dense` is weak and
+`keyword` looks strong — that's an artifact of the fake, not a general truth.
+The interesting lift (dense and hybrid pulling ahead) appears when you swap in a
+real embedding model. Because retrieval is behind the interface, that's a
+one-line provider change, and the SAME harness re-scores everything.
+
+### Remaining Phase 1 steps
+
+1. Swap in a real embedder (OpenAI or a local sentence-transformers model) and
+   re-run the harness — this is where dense/hybrid should overtake keyword.
+2. Add a `PgVectorStore` (Postgres + pgvector) behind the `VectorStore`
+   interface; confirm metrics hold, then add SQL-side hybrid search.
+3. Replace `LexicalReranker` with a real cross-encoder reranker.
+4. Add a generation-side **faithfulness** eval (is every claim entailed by its
+   cited chunk?) — upgrades Phase 0's citation range-check to a support-check.

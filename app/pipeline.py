@@ -1,74 +1,66 @@
-"""The Phase 0 pipeline: the whole flow, wired together.
+"""The research pipeline, now retrieval-strategy aware (Phase 1).
 
-    ingest(ticker):   load docs -> chunk -> embed -> store in vector DB
-    research(q):       resolve ticker -> embed query -> retrieve top-k
-                       -> build prompt -> LLM -> assemble Report
-
-This mirrors your architecture diagram, but every stage is a swappable seam:
-chunking, embedder, vector store, and LLM can each be replaced without touching
-this orchestration. That is what makes Phase 1 (eval + better retrieval) and
-Phase 2 (planner + tools) additive rather than a rewrite.
+Change from Phase 0: instead of calling `vector_store.search()` directly, the
+pipeline builds a `Retriever` (dense / keyword / hybrid / hybrid_rerank, chosen
+by settings) and calls `retriever.retrieve()`. Everything downstream is
+unchanged -- swapping strategies is a config flip, and the eval harness reuses
+the exact same retrievers.
 """
 from __future__ import annotations
 
 import re
 
 from . import report as report_mod
-from .chunking import chunk_document
 from .config import Settings, get_settings
-from .data_sources import load_documents_for_ticker
-from .providers import make_embedder, make_llm, make_vector_store
-from .types import Report
+from .indexing import build_corpus
+from .providers import make_embedder, make_llm
+from .providers.vectorstore import VectorStore
+from .retrieval import Retriever, make_retriever
+from .types import Chunk, Report
 
 
 class ResearchPipeline:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
         self.embedder = make_embedder(self.settings)
-        self.vector_store = make_vector_store(self.settings)
         self.llm = make_llm(self.settings)
-        self._ingested_tickers: set[str] = set()
+        self._chunks: list[Chunk] = []
+        self._store: VectorStore | None = None
+        self._retriever: Retriever | None = None
+        self._ingested: set[str] = set()
 
     # --- ingestion ---------------------------------------------------------
     def ingest(self, ticker: str) -> int:
-        """Load, chunk, embed, and store all documents for a ticker.
-        Returns the number of chunks stored."""
+        """Ingest a ticker (idempotent) and (re)build the retriever over the
+        full accumulated corpus. Returns total chunk count."""
         ticker = ticker.upper()
-        docs = load_documents_for_ticker(ticker, self.settings.data_dir)
-
-        all_chunks = []
-        for doc in docs:
-            all_chunks.extend(
-                chunk_document(
-                    doc,
-                    size=self.settings.chunk_size_chars,
-                    overlap=self.settings.chunk_overlap_chars,
-                )
-            )
-
-        vectors = self.embedder.embed([c.text for c in all_chunks])
-        for chunk, vec in zip(all_chunks, vectors):
-            chunk.embedding = vec
-
-        self.vector_store.add(all_chunks)
-        self._ingested_tickers.add(ticker)
-        return len(all_chunks)
+        self._ingested.add(ticker)
+        self._chunks, self._store = build_corpus(
+            sorted(self._ingested), self.settings, self.embedder
+        )
+        self._retriever = make_retriever(
+            self.settings.retrieval_strategy,
+            embedder=self.embedder,
+            vector_store=self._store,
+            chunks=self._chunks,
+            fetch_k=self.settings.fetch_k,
+            rrf_k=self.settings.rrf_k,
+        )
+        return len(self._chunks)
 
     # --- research ----------------------------------------------------------
     def research(self, question_or_ticker: str, ticker: str | None = None) -> Report:
         resolved = ticker or self._extract_ticker(question_or_ticker)
         if resolved is None:
-            raise ValueError(
-                "Could not determine a ticker. Pass `ticker` explicitly."
-            )
+            raise ValueError("Could not determine a ticker. Pass `ticker` explicitly.")
         resolved = resolved.upper()
 
-        if resolved not in self._ingested_tickers:
+        if resolved not in self._ingested or self._retriever is None:
             self.ingest(resolved)
+        assert self._retriever is not None
 
         query = question_or_ticker
-        [query_vec] = self.embedder.embed([query])
-        retrieved = self.vector_store.search(query_vec, k=self.settings.top_k)
+        retrieved = self._retriever.retrieve(query, k=self.settings.top_k)
 
         system, user = report_mod.build_prompt(query, retrieved)
         markdown = self.llm.generate(system, user)
@@ -84,10 +76,6 @@ class ResearchPipeline:
     # --- helpers -----------------------------------------------------------
     @staticmethod
     def _extract_ticker(text: str) -> str | None:
-        """Phase 0 ticker extraction: naive.
-        Phase 2 replaces this with real entity resolution (company name ->
-        ticker via a lookup/tool, or LLM extraction)."""
-        # Look for an explicit $TICKER or an all-caps 1-5 letter token.
         m = re.search(r"\$([A-Za-z]{1,5})\b", text)
         if m:
             return m.group(1).upper()
