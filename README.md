@@ -138,9 +138,29 @@ one-line provider change, and the SAME harness re-scores everything.
 ### Remaining Phase 1 steps
 
 1. Swap in a real embedder (OpenAI or a local sentence-transformers model) and
-   re-run the harness — this is where dense/hybrid should overtake keyword.
+   re-run the harness — this is where dense/hybrid should overtake keyword. DONE
+   (see `EMBEDDING_PROVIDER=local` and `python -m eval.run --embedder local`).
+4. Generation-side **faithfulness** eval — DONE (see below).
+
+Still open (defensible to defer to Phase 1.5):
 2. Add a `PgVectorStore` (Postgres + pgvector) behind the `VectorStore`
    interface; confirm metrics hold, then add SQL-side hybrid search.
 3. Replace `LexicalReranker` with a real cross-encoder reranker.
-4. Add a generation-side **faithfulness** eval (is every claim entailed by its
-   cited chunk?) — upgrades Phase 0's citation range-check to a support-check.
+
+## Faithfulness eval (generation side)
+
+Retrieval eval asks "did we fetch the right chunks?". Faithfulness asks the
+other half: "does the report only say things its cited sources support?"
+
+```bash
+python -m eval.faithfulness              # lexical judge, offline
+python -m eval.faithfulness --judge llm  # real LLM judge (needs PROVIDER_MODE=openai)
+python -m tests.test_faithfulness        # includes a hand-crafted UNFAITHFUL report
+```
+
+It reports **citation coverage** (are claims cited at all?) and **faithfulness**
+(are cited claims actually supported?), and counts **dangling citations**. The
+judge is behind an interface: `LexicalJudge` (offline overlap heuristic) or
+`LLMJudge` (asks a real model SUPPORTED/UNSUPPORTED). With the fake LLM,
+faithfulness is ~1.0 by construction (it copies from cited chunks) — the real
+signal comes from running a real LLM with `--judge llm`.
