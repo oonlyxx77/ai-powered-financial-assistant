@@ -164,3 +164,34 @@ judge is behind an interface: `LexicalJudge` (offline overlap heuristic) or
 `LLMJudge` (asks a real model SUPPORTED/UNSUPPORTED). With the fake LLM,
 faithfulness is ~1.0 by construction (it copies from cited chunks) — the real
 signal comes from running a real LLM with `--judge llm`.
+
+## Phase 2 — tools + planner (in progress)
+
+Goal: replace synthetic docs with real external data fetched by **tools**, with a
+**planner** orchestrating and degrading gracefully when a tool fails.
+
+### Checkpoint 1 (done): tool layer
+
+- `app/tools/` — a `Tool` interface with fake + real implementations for
+  `filings`, `news`, and `market`, chosen by `TOOLS_PROVIDER` (default `fake`).
+- Two kinds of context: news/filings are **text** (-> RAG); the market snapshot
+  is **structured data** (-> injected into the prompt directly, not retrieved).
+- `gather_context(ticker, tools)` runs all tools, separates text from data, and
+  records failures instead of raising — a dead news API yields a missing
+  section, not a crash.
+
+```bash
+python -m tests.test_tools
+```
+
+### Checkpoint 1 remaining / next
+
+- Real ticker extraction + real PDF ingestion (replace the naive regex + local
+  markdown loader).
+- The **planner**: decompose "research X" into tool-routed subtasks, draft each
+  section, synthesize Bull/Bear, run a final faithfulness pass, with retries and
+  partial-report fallback.
+- Wire the Phase 1 faithfulness eval in as a **runtime gate** before finalizing.
+- Implement the real tools (`app/tools/real.py`) against chosen APIs.
+
+Scope guardrail: strictly read-only research. Do not wire trade execution.

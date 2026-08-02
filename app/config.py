@@ -18,23 +18,20 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
-    provider_mode: str = os.getenv(
-        "PROVIDER_MODE", "openai")  # "fake" | "openai"
+    provider_mode: str = os.getenv("PROVIDER_MODE", "fake")  # "fake" | "openai"
 
     # Chunking
     chunk_size_chars: int = int(os.getenv("CHUNK_SIZE_CHARS", "800"))
     chunk_overlap_chars: int = int(os.getenv("CHUNK_OVERLAP_CHARS", "120"))
 
-    # Retrievala
+    # Retrieval
     top_k: int = int(os.getenv("TOP_K", "5"))
 
     # Phase 1: retrieval strategy + knobs
     # "dense" | "keyword" | "hybrid" | "hybrid_rerank"
     retrieval_strategy: str = os.getenv("RETRIEVAL_STRATEGY", "hybrid")
-    # candidates before rerank/fuse
-    fetch_k: int = int(os.getenv("FETCH_K", "20"))
-    # reciprocal-rank-fusion constant
-    rrf_k: int = int(os.getenv("RRF_K", "60"))
+    fetch_k: int = int(os.getenv("FETCH_K", "20"))   # candidates before rerank/fuse
+    rrf_k: int = int(os.getenv("RRF_K", "60"))       # reciprocal-rank-fusion constant
 
     # Fake embedder dimensionality (only used in fake mode)
     fake_embed_dim: int = int(os.getenv("FAKE_EMBED_DIM", "256"))
@@ -43,16 +40,19 @@ class Settings:
     # embeddings while keeping the fake LLM (perfect for the retrieval eval).
     # "fake" | "openai" | "local"; defaults to provider_mode for back-compat.
     embedding_provider: str = os.getenv(
-        "EMBEDDING_PROVIDER", os.getenv("PROVIDER_MODE", "openai")
+        "EMBEDDING_PROVIDER", os.getenv("PROVIDER_MODE", "fake")
     )
-    local_embedding_model: str = os.getenv(
-        "LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+    local_embedding_model: str = os.getenv("LOCAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 
     # Real provider settings (only read in openai mode)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
-    embedding_model: str = os.getenv(
-        "EMBEDDING_MODEL", "text-embedding-3-small")
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
     llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+
+    # Phase 2: external tools. "fake" | "real".
+    tools_provider: str = os.getenv("TOOLS_PROVIDER", "fake")
+    news_api_key: str = os.getenv("NEWS_API_KEY", "")
+    market_api_key: str = os.getenv("MARKET_API_KEY", "")
 
     # Where Phase 0 sample documents live
     data_dir: str = os.getenv("DATA_DIR", "data")
