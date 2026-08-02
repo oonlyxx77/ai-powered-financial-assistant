@@ -40,3 +40,8 @@ class Report:
     markdown: str
     sources: list[str] = field(default_factory=list)
     retrieved: list[RetrievedChunk] = field(default_factory=list)  # for eval/debug
+    # Phase 2 planner metadata
+    unavailable_sources: list[str] = field(default_factory=list)
+    market_included: bool = False
+    faithfulness: Optional[float] = None
+    citation_coverage: Optional[float] = None
