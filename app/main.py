@@ -1,44 +1,42 @@
-"""FastAPI application.
+"""FastAPI application (Phase 2: planner-backed).
 
 Run locally:
     uvicorn app.main:app --reload
 Then open http://localhost:8000/docs and try POST /research.
 
 Works with PROVIDER_MODE=fake out of the box (no API key). Set PROVIDER_MODE=openai
-plus OPENAI_API_KEY to use real models.
+plus OPENAI_API_KEY to use real models, and TOOLS_PROVIDER=real for real tools.
 """
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import os
+import tempfile
 
-from .pipeline import ResearchPipeline
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+
+from .ingestion import load_uploaded_document
+from .planner import ResearchPlanner
 from .schemas import ResearchRequest, ResearchResponse, SourceRef
 
-app = FastAPI(title="Financial Research Assistant — Phase 0")
+app = FastAPI(title="Financial Research Assistant")
 
-# One pipeline instance for the process. In-memory store persists across
-# requests for the app's lifetime (fine for Phase 0).
-pipeline = ResearchPipeline()
+# One planner instance for the process. It gathers context per request via tools.
+planner = ResearchPlanner()
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "provider_mode": pipeline.settings.provider_mode}
-
-
-@app.post("/ingest")
-def ingest(ticker: str) -> dict[str, object]:
-    try:
-        n = pipeline.ingest(ticker)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    return {"ticker": ticker.upper(), "chunks_ingested": n}
+    return {
+        "status": "ok",
+        "provider_mode": planner.settings.provider_mode,
+        "tools_provider": planner.settings.tools_provider,
+    }
 
 
 @app.post("/research", response_model=ResearchResponse)
 def research(req: ResearchRequest) -> ResearchResponse:
     try:
-        report = pipeline.research(req.question, ticker=req.ticker)
+        report = planner.research(req.question, ticker=req.ticker)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -53,4 +51,40 @@ def research(req: ResearchRequest) -> ResearchResponse:
             SourceRef(tag=f"S{i}", source=rc.chunk.source, score=round(rc.score, 4))
             for i, rc in enumerate(report.retrieved, start=1)
         ],
+        unavailable_sources=report.unavailable_sources,
+        faithfulness=report.faithfulness,
+    )
+
+
+@app.post("/research/upload", response_model=ResearchResponse)
+async def research_with_upload(
+    ticker: str = Form(...),
+    question: str = Form("Provide a research overview."),
+    file: UploadFile = File(...),
+) -> ResearchResponse:
+    """Research a ticker using an uploaded document (.pdf/.md/.txt) as an extra
+    source, alongside the tool-gathered context. Requires python-multipart."""
+    suffix = os.path.splitext(file.filename or "")[1] or ".txt"
+    with tempfile.NamedTemporaryFile("wb", suffix=suffix, delete=False) as tmp:
+        tmp.write(await file.read())
+        path = tmp.name
+    try:
+        extra = load_uploaded_document(path, ticker)
+        report = planner.research(question, ticker=ticker, extra_documents=extra)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        os.unlink(path)
+
+    return ResearchResponse(
+        ticker=report.ticker,
+        question=report.question,
+        report_markdown=report.markdown,
+        sources=report.sources,
+        retrieved=[
+            SourceRef(tag=f"S{i}", source=rc.chunk.source, score=round(rc.score, 4))
+            for i, rc in enumerate(report.retrieved, start=1)
+        ],
+        unavailable_sources=report.unavailable_sources,
+        faithfulness=report.faithfulness,
     )

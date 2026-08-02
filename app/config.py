@@ -50,9 +50,23 @@ class Settings:
     llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
 
     # Phase 2: external tools. "fake" | "real".
+    # TOOLS_PROVIDER is the default; each tool can be overridden independently so
+    # you can run real filings (free, via SEC EDGAR) with fake news/market.
     tools_provider: str = os.getenv("TOOLS_PROVIDER", "fake")
+    filings_provider: str = os.getenv("FILINGS_PROVIDER", os.getenv("TOOLS_PROVIDER", "fake"))
+    news_provider: str = os.getenv("NEWS_PROVIDER", os.getenv("TOOLS_PROVIDER", "fake"))
+    market_provider: str = os.getenv("MARKET_PROVIDER", os.getenv("TOOLS_PROVIDER", "fake"))
     news_api_key: str = os.getenv("NEWS_API_KEY", "")
     market_api_key: str = os.getenv("MARKET_API_KEY", "")
+    # Finnhub: one key powers BOTH the real news and market tools.
+    finnhub_api_key: str = os.getenv("FINNHUB_API_KEY", "")
+    news_lookback_days: int = int(os.getenv("NEWS_LOOKBACK_DAYS", "14"))
+    news_limit: int = int(os.getenv("NEWS_LIMIT", "6"))
+
+    # SEC EDGAR (real filings tool). SEC asks for a User-Agent identifying you;
+    # set it to "Your Name your@email.com". Large filings are capped for demo use.
+    sec_user_agent: str = os.getenv("SEC_USER_AGENT", "Financial Research Assistant example@example.com")
+    edgar_max_chars: int = int(os.getenv("EDGAR_MAX_CHARS", "60000"))
 
     # Where Phase 0 sample documents live
     data_dir: str = os.getenv("DATA_DIR", "data")

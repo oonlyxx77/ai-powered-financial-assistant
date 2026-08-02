@@ -5,6 +5,11 @@ numpy>=1.26
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
+python-multipart>=0.0.9   # required for file uploads (/research/upload)
+
+# --- PDF ingestion ---
+pypdf>=4.0                 # read uploaded PDFs (lazy-imported)
+requests>=2.31             # real EDGAR filings tool (lazy-imported)
 
 # --- testing ---
 pytest>=8.0

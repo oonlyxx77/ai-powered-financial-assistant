@@ -195,3 +195,74 @@ python -m tests.test_tools
 - Implement the real tools (`app/tools/real.py`) against chosen APIs.
 
 Scope guardrail: strictly read-only research. Do not wire trade execution.
+
+### Checkpoint 2 (done): planner + sub-checkpoints
+
+The **planner** (`app/planner.py`) is now the top-level entry point (replacing
+the raw pipeline). It orchestrates deterministically:
+gather context via tools -> RAG over text + inject market data as a citable
+source -> draft -> **faithfulness gate** (Phase 1 eval reused as a runtime guard)
+-> return a report that degrades (not crashes) when a tool fails. Each report
+carries a quality footer (faithfulness, coverage, unavailable sources).
+
+Sub-checkpoints:
+- **Ticker resolution** (`app/ticker.py`): company names resolve to tickers
+  ("research Apple" -> AAPL), with $TICKER / all-caps / optional LLM fallback.
+- **Upload ingestion** (`app/ingestion.py`): .pdf/.md/.txt uploads flow through
+  the same RAG path via `POST /research/upload`.
+
+```bash
+python -m tests.test_planner
+python -m tests.test_checkpoints
+```
+
+Full suite: `pytest -q` (39 tests).
+
+### Phase 2.5 (partial): real tools
+
+- **Filings — IMPLEMENTED** via SEC EDGAR (free, no key). Set
+  `FILINGS_PROVIDER=real` and `SEC_USER_AGENT="Your Name your@email.com"`.
+  Parsing logic is unit-tested offline (`tests/test_edgar.py`); the live fetch
+  runs on your machine (`pip install requests`).
+- **News / Market — templates** in `app/tools/real.py`. Each needs a vendor +
+  key you choose (these are SEPARATE from your OpenAI key). Fill in one `_fetch`.
+
+Providers are per-tool, so a realistic setup is real filings + fake news/market:
+`FILINGS_PROVIDER=real NEWS_PROVIDER=fake MARKET_PROVIDER=fake`.
+
+### Using your OpenAI key (real LLM + embeddings + faithfulness judge)
+
+The OpenAI key powers generation/embeddings, NOT data tools. To run the whole
+system with a real model:
+
+```bash
+cp .env.example .env          # then set OPENAI_API_KEY, PROVIDER_MODE=openai,
+                              # EMBEDDING_PROVIDER=openai
+export $(grep -v '^#' .env | xargs)
+uvicorn app.main:app --reload
+```
+
+Add `FILINGS_PROVIDER=real` to also pull a real 10-K. `.env` is gitignored.
+
+### Real news + market via Finnhub (one key)
+
+`RealNewsTool` and `RealMarketTool` are implemented against Finnhub (free tier,
+one key for both). Parsing is unit-tested offline (`tests/test_finnhub.py`).
+
+```bash
+# get a free key at finnhub.io, then in .env:
+#   FINNHUB_API_KEY=your_key
+#   NEWS_PROVIDER=real
+#   MARKET_PROVIDER=real
+export $(grep -v '^#' .env | xargs)
+python -c "
+from app.config import Settings
+from app.tools.real import RealNewsTool, RealMarketTool
+s = Settings()
+print('news :', RealNewsTool(s.finnhub_api_key).fetch('AAPL').documents[:1])
+print('market:', RealMarketTool(s.finnhub_api_key).fetch('AAPL').market)
+"
+```
+
+With `FILINGS_PROVIDER=real` too, all three tools are live and Phase 2 is fully
+real: real 10-K + real news + real market -> planner -> (real) LLM -> faithfulness gate.

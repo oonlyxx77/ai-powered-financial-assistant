@@ -33,10 +33,17 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_prompt(question: str, retrieved: list[RetrievedChunk]) -> tuple[str, str]:
+def build_prompt(
+    question: str,
+    retrieved: list[RetrievedChunk],
+    unavailable: list[str] | None = None,
+) -> tuple[str, str]:
     """Return (system, user). Source blocks are numbered [S1], [S2], ... so the
     model (real or fake) can cite them, and so we can later check that every
-    citation maps to a real retrieved chunk (faithfulness eval)."""
+    citation maps to a real retrieved chunk (faithfulness eval).
+
+    `unavailable` names data sources that could not be fetched, so the model can
+    say so explicitly rather than fabricating that section."""
     source_blocks = []
     for i, rc in enumerate(retrieved, start=1):
         source_blocks.append(f"[S{i}] {rc.chunk.source}\n{rc.chunk.text}")
@@ -44,9 +51,18 @@ def build_prompt(question: str, retrieved: list[RetrievedChunk]) -> tuple[str, s
 
     sections_list = "\n".join(f"- {s}" for s in SECTIONS)
 
+    unavailable_note = ""
+    if unavailable:
+        unavailable_note = (
+            f"\nUNAVAILABLE SOURCES (could not be fetched): {', '.join(unavailable)}. "
+            f"In the relevant section, state clearly that this data was "
+            f"unavailable; do NOT invent it.\n"
+        )
+
     user = (
         f"QUESTION:\n{question}\n\n"
-        f"SOURCE EXCERPTS (cite these as [S#]):\n{sources_text}\n\n"
+        f"SOURCE EXCERPTS (cite these as [S#]):\n{sources_text}\n"
+        f"{unavailable_note}\n"
         f"Write the research note using EXACTLY these markdown H2 sections, in "
         f"this order. Cite sources inline as [S#].\n\n"
         f"SECTIONS:\n{sections_list}\n"

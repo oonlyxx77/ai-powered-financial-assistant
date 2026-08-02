@@ -1,0 +1,155 @@
+"""The research planner — Phase 2's centerpiece.
+
+Turns the project from "a RAG pipeline" into "an agentic research assistant".
+The planner is a DETERMINISTIC orchestrator (a research report always needs
+filings + news + market, so that flow doesn't need an LLM to decide it); the LLM
+is used only where judgment genuinely varies — drafting and synthesis.
+
+Flow for `research(ticker or question)`:
+  1. resolve the ticker
+  2. gather_context(ticker, tools)      -> documents (text) + market (structured)
+                                           + failures (graceful degradation)
+  3. build a RAG corpus from the text documents; retrieve top-k for the query
+  4. represent the market snapshot as an extra citable source (structured data
+     injected directly, not retrieved — but still grounded/citable)
+  5. draft the report with the LLM, telling it which sources were unavailable
+  6. FAITHFULNESS GATE: score the draft; attach the score; flag if low
+  7. return a Report, degraded (not crashed) if any tool failed
+
+Step 6 is the payoff: the Phase 1 faithfulness eval, reused as a runtime guard.
+"""
+from __future__ import annotations
+
+import re
+
+from . import report as report_mod
+from .config import Settings, get_settings
+from .indexing import build_corpus_from_documents
+from .providers import make_embedder, make_llm
+from .retrieval import make_retriever
+from .ticker import TickerResolver
+from .tools import gather_context, make_tools
+from .tools.base import MarketSnapshot
+from .types import Chunk, Document, Report, RetrievedChunk
+
+DEFAULT_QUERY = (
+    "business overview, growth opportunities, key risks, recent news, "
+    "and market outlook"
+)
+FAITHFULNESS_MIN = 0.7  # below this, the report is flagged
+
+
+class ResearchPlanner:
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.embedder = make_embedder(self.settings)
+        self.llm = make_llm(self.settings)
+        self.tools = make_tools(self.settings)
+        llm_for_extraction = self.llm if self.settings.provider_mode == "openai" else None
+        self.ticker_resolver = TickerResolver(llm=llm_for_extraction)
+
+    def research(
+        self,
+        question_or_ticker: str,
+        ticker: str | None = None,
+        extra_documents: list[Document] | None = None,
+    ) -> Report:
+        # 1. resolve ticker
+        resolved = (ticker or self.ticker_resolver.resolve(question_or_ticker) or "").upper()
+        if not resolved:
+            raise ValueError("Could not determine a ticker. Pass `ticker` explicitly.")
+
+        # 2. gather external context (text + structured), degrading on failure
+        bundle = gather_context(resolved, self.tools)
+        documents = list(bundle.documents)
+        if extra_documents:  # e.g. an uploaded PDF (checkpoint: PDF ingestion)
+            documents.extend(extra_documents)
+
+        # 3. RAG over the text documents
+        chunks, store = build_corpus_from_documents(documents, self.settings, self.embedder)
+        retriever = make_retriever(
+            self.settings.retrieval_strategy,
+            embedder=self.embedder,
+            vector_store=store,
+            chunks=chunks,
+            fetch_k=self.settings.fetch_k,
+            rrf_k=self.settings.rrf_k,
+        )
+        query = self._query_for(question_or_ticker, resolved)
+        retrieved = retriever.retrieve(query, k=self.settings.top_k) if chunks else []
+
+        # 4. structured market data -> an extra citable source (injected, not retrieved)
+        if bundle.market is not None:
+            retrieved = retrieved + [self._market_as_source(bundle.market)]
+
+        # 5. draft
+        unavailable = self._unavailable_labels(bundle.failures)
+        system, user = report_mod.build_prompt(query, retrieved, unavailable=unavailable)
+        markdown = self.llm.generate(system, user)
+
+        report = Report(
+            ticker=resolved,
+            question=question_or_ticker,
+            markdown=markdown,
+            sources=report_mod.sources_list(retrieved),
+            retrieved=retrieved,
+            unavailable_sources=unavailable,
+            market_included=bundle.market is not None,
+        )
+
+        # 6. faithfulness gate
+        self._apply_faithfulness_gate(report)
+
+        # 7. append a short quality footer (demoable; also surfaces degradation)
+        report.markdown += self._quality_footer(report)
+        return report
+
+    # --- helpers -----------------------------------------------------------
+    def _query_for(self, question_or_ticker: str, ticker: str) -> str:
+        stripped = question_or_ticker.strip().lstrip("$")
+        if re.fullmatch(r"[A-Za-z]{1,5}", stripped):
+            return DEFAULT_QUERY  # bare ticker -> broad research query
+        return question_or_ticker
+
+    @staticmethod
+    def _market_as_source(market: MarketSnapshot) -> RetrievedChunk:
+        chunk = Chunk(
+            id=f"MARKET:{market.ticker}",
+            text=market.to_prompt_text(),
+            source=f"{market.ticker} — Market Data",
+            ticker=market.ticker,
+        )
+        return RetrievedChunk(chunk=chunk, score=1.0)
+
+    @staticmethod
+    def _unavailable_labels(failures: list[str]) -> list[str]:
+        # failures look like "news: RuntimeError: ...". Keep the tool name.
+        return [f.split(":", 1)[0].strip() for f in failures]
+
+    def _apply_faithfulness_gate(self, report: Report) -> None:
+        judge = self._make_judge()
+        # lazy import to avoid a hard app -> eval dependency at module load
+        from eval.faithfulness import evaluate_report
+
+        n_claims, n_cited, n_supported, n_dangling = evaluate_report(report, judge)
+        report.faithfulness = (n_supported / n_cited) if n_cited else None
+        report.citation_coverage = (n_cited / n_claims) if n_claims else None
+
+    def _make_judge(self):
+        from eval.faithfulness import LexicalJudge, LLMJudge
+
+        if self.settings.provider_mode == "openai":
+            return LLMJudge(self.llm)
+        return LexicalJudge()
+
+    def _quality_footer(self, report: Report) -> str:
+        lines = ["\n\n---\n_Report quality_"]
+        if report.faithfulness is not None:
+            flag = "" if report.faithfulness >= FAITHFULNESS_MIN else "  ⚠ below threshold"
+            lines.append(f"- faithfulness: {report.faithfulness:.2f}{flag}")
+        if report.citation_coverage is not None:
+            lines.append(f"- citation coverage: {report.citation_coverage:.2f}")
+        if report.unavailable_sources:
+            lines.append(f"- unavailable sources: {', '.join(report.unavailable_sources)}")
+        lines.append("- _This is research tooling, not financial advice._")
+        return "\n".join(lines)

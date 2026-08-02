@@ -34,3 +34,5 @@ class ResearchResponse(BaseModel):
     report_markdown: str
     sources: list[str]
     retrieved: list[SourceRef]
+    unavailable_sources: list[str] = []
+    faithfulness: float | None = None

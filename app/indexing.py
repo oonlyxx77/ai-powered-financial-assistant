@@ -18,22 +18,31 @@ from .types import Chunk
 def build_corpus(
     tickers: list[str], settings: Settings, embedder: Embedder
 ) -> tuple[list[Chunk], VectorStore]:
-    all_chunks: list[Chunk] = []
+    all_docs = []
     for ticker in tickers:
-        docs = load_documents_for_ticker(ticker, settings.data_dir)
-        for doc in docs:
-            all_chunks.extend(
-                chunk_document(
-                    doc,
-                    size=settings.chunk_size_chars,
-                    overlap=settings.chunk_overlap_chars,
-                )
-            )
+        all_docs.extend(load_documents_for_ticker(ticker, settings.data_dir))
+    return build_corpus_from_documents(all_docs, settings, embedder)
 
-    vectors = embedder.embed([c.text for c in all_chunks])
-    for chunk, vec in zip(all_chunks, vectors):
-        chunk.embedding = vec
+
+def build_corpus_from_documents(
+    documents: list, settings: Settings, embedder: Embedder
+) -> tuple[list[Chunk], VectorStore]:
+    """Build a searchable corpus from already-loaded Documents (e.g. from tools).
+    Same path as build_corpus, but the caller supplies the documents."""
+    all_chunks: list[Chunk] = []
+    for doc in documents:
+        all_chunks.extend(
+            chunk_document(
+                doc,
+                size=settings.chunk_size_chars,
+                overlap=settings.chunk_overlap_chars,
+            )
+        )
 
     store = make_vector_store(settings)
-    store.add(all_chunks)
+    if all_chunks:
+        vectors = embedder.embed([c.text for c in all_chunks])
+        for chunk, vec in zip(all_chunks, vectors):
+            chunk.embedding = vec
+        store.add(all_chunks)
     return all_chunks, store
