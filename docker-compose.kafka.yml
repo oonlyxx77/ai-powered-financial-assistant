@@ -1,0 +1,35 @@
+# Local single-broker Kafka (KRaft mode, no ZooKeeper) using the OFFICIAL
+# Apache image. Bitnami's Docker Hub tags have become unreliable; apache/kafka
+# is the current standard.
+#
+#   docker compose -f docker-compose.kafka.yml up -d
+#   docker compose -f docker-compose.kafka.yml logs -f kafka   # watch startup
+#   docker compose -f docker-compose.kafka.yml down            # stop
+#
+# Then set in your environment:
+#   STREAM_PROVIDER=kafka
+#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+#
+# If "apache/kafka:latest" ever fails to pull, pin a version you see on
+# https://hub.docker.com/r/apache/kafka/tags (e.g. apache/kafka:3.9.0).
+services:
+  kafka:
+    image: apache/kafka:latest
+    container_name: fra-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # single-broker replication factors (defaults assume a 3-node cluster)
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"

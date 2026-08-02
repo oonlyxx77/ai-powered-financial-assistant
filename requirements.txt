@@ -10,6 +10,7 @@ python-multipart>=0.0.9   # required for file uploads (/research/upload)
 # --- PDF ingestion ---
 pypdf>=4.0                 # read uploaded PDFs (lazy-imported)
 requests>=2.31             # real EDGAR filings tool (lazy-imported)
+kafka-python>=2.0          # real streaming bus (STREAM_PROVIDER=kafka, lazy-imported)
 
 # --- testing ---
 pytest>=8.0

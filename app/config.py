@@ -71,6 +71,13 @@ class Settings:
     # Where Phase 0 sample documents live
     data_dir: str = os.getenv("DATA_DIR", "data")
 
+    # Phase 3: streaming ingestion. "fake" (in-memory bus) | "kafka".
+    stream_provider: str = os.getenv("STREAM_PROVIDER", "fake")
+    kafka_bootstrap_servers: str = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+    news_topic: str = os.getenv("NEWS_TOPIC", "news.raw")
+    stream_tickers: str = os.getenv("STREAM_TICKERS", "AAPL,MSFT,NVDA,JPM")
+    live_news_k: int = int(os.getenv("LIVE_NEWS_K", "3"))
+
 
 def get_settings() -> Settings:
     return Settings()

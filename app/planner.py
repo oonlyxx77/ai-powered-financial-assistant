@@ -40,13 +40,16 @@ FAITHFULNESS_MIN = 0.7  # below this, the report is flagged
 
 
 class ResearchPlanner:
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, live_index=None) -> None:
         self.settings = settings or get_settings()
         self.embedder = make_embedder(self.settings)
         self.llm = make_llm(self.settings)
         self.tools = make_tools(self.settings)
         llm_for_extraction = self.llm if self.settings.provider_mode == "openai" else None
         self.ticker_resolver = TickerResolver(llm=llm_for_extraction)
+        # Phase 3: optional stream of fresh news, updated out-of-band by the
+        # ingest consumer. If present, its hits are merged into retrieval.
+        self.live_index = live_index
 
     def research(
         self,
@@ -77,6 +80,14 @@ class ResearchPlanner:
         )
         query = self._query_for(question_or_ticker, resolved)
         retrieved = retriever.retrieve(query, k=self.settings.top_k) if chunks else []
+
+        # merge fresh streamed news (if a live index is attached), deduping by id
+        if self.live_index is not None:
+            seen = {rc.chunk.id for rc in retrieved}
+            for rc in self.live_index.search(query, k=self.settings.live_news_k):
+                if rc.chunk.ticker == resolved and rc.chunk.id not in seen:
+                    retrieved.append(rc)
+                    seen.add(rc.chunk.id)
 
         # 4. structured market data -> an extra citable source (injected, not retrieved)
         if bundle.market is not None:
