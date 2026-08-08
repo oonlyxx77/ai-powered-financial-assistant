@@ -13,12 +13,22 @@ import os
 import tempfile
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 
 from .ingestion import load_uploaded_document
 from .planner import ResearchPlanner
 from .schemas import ResearchRequest, ResearchResponse, SourceRef
 
 app = FastAPI(title="Financial Research Assistant")
+
+# Dev-only: allow the local UI (served on any localhost port) to call the API.
+# Tighten allow_origins to your real origin before any non-local deployment.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # One planner instance for the process. It gathers context per request via tools.
 planner = ResearchPlanner()

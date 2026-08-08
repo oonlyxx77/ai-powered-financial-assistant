@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Research Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root{
+    --bg:#FAF9F6; --ink:#16181D; --muted:#6B6B63; --faint:#8A897F;
+    --line:#E6E2D9; --surface:#FFFFFF; --surface-2:#F3F1EA;
+    --accent:#0F6E6B; --accent-ink:#0A4D4A;
+    --good:#2F7D5B; --warn:#B4791F; --bad:#A8432F;
+    --shadow:0 1px 2px rgba(20,22,26,.04), 0 8px 24px rgba(20,22,26,.05);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:Inter,system-ui,sans-serif; font-size:16px; line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:760px; margin:0 auto; padding:64px 24px 96px}
+  /* header */
+  .eyebrow{font-family:"IBM Plex Mono",monospace; font-size:12px; letter-spacing:.16em;
+    text-transform:uppercase; color:var(--accent); margin:0 0 14px}
+  h1{font-family:Fraunces,serif; font-weight:500; font-size:44px; line-height:1.05;
+    letter-spacing:-.01em; margin:0 0 12px}
+  .lede{color:var(--muted); font-size:17px; margin:0; max-width:52ch}
+  .disclaimer{color:var(--faint); font-size:13px; margin-top:10px}
+  /* input */
+  form{margin:36px 0 0}
+  .bar{display:flex; gap:10px; background:var(--surface); border:1px solid var(--line);
+    border-radius:14px; padding:8px 8px 8px 16px; box-shadow:var(--shadow);
+    align-items:center; transition:border-color .15s}
+  .bar:focus-within{border-color:var(--accent)}
+  .bar input[type=text]{flex:1; border:0; outline:0; background:transparent;
+    font-family:Inter,sans-serif; font-size:16px; color:var(--ink); min-width:0}
+  .bar input::placeholder{color:var(--faint)}
+  .attach{display:inline-flex; align-items:center; gap:6px; color:var(--muted);
+    font-size:13px; cursor:pointer; padding:8px 10px; border-radius:9px; white-space:nowrap}
+  .attach:hover{background:var(--surface-2); color:var(--ink)}
+  .attach input{display:none}
+  button.go{border:0; cursor:pointer; background:var(--accent); color:#fff;
+    font-family:Inter,sans-serif; font-weight:600; font-size:15px;
+    padding:11px 20px; border-radius:10px; transition:background .15s}
+  button.go:hover{background:var(--accent-ink)}
+  button.go:disabled{opacity:.5; cursor:default}
+  .hint{color:var(--faint); font-size:12.5px; margin:10px 2px 0; min-height:16px}
+  .filechip{font-family:"IBM Plex Mono",monospace; color:var(--accent-ink)}
+  /* states */
+  .panel{margin-top:34px}
+  .empty{border:1px dashed var(--line); border-radius:14px; padding:40px 28px;
+    color:var(--faint); text-align:center; font-size:15px}
+  .empty b{color:var(--muted); font-weight:500}
+  .err{border:1px solid #E6C9C1; background:#FBF3F0; color:var(--bad);
+    border-radius:12px; padding:14px 16px; font-size:14.5px}
+  .err b{font-weight:600}
+  @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+  .loading{display:flex; align-items:center; gap:12px; color:var(--muted);
+    font-family:"IBM Plex Mono",monospace; font-size:13px; padding:8px 2px}
+  .dotpulse{width:8px; height:8px; border-radius:50%; background:var(--accent);
+    animation:pulse 1.1s ease-in-out infinite}
+  /* result */
+  @keyframes rise{from{opacity:0; transform:translateY(6px)}to{opacity:1; transform:none}}
+  .result{animation:rise .3s ease both}
+  .rhead{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:2px}
+  .ticker{font-family:"IBM Plex Mono",monospace; font-weight:600; font-size:22px;
+    letter-spacing:.02em}
+  .q{color:var(--muted); font-size:15px}
+  /* signature: instrument strip */
+  .strip{display:flex; flex-wrap:wrap; gap:0; border:1px solid var(--line);
+    border-radius:12px; background:var(--surface); box-shadow:var(--shadow);
+    margin:16px 0 28px; overflow:hidden; font-family:"IBM Plex Mono",monospace}
+  .cell{flex:1 1 auto; min-width:120px; padding:12px 16px; border-right:1px solid var(--line)}
+  .cell:last-child{border-right:0}
+  .cell .k{font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint)}
+  .cell .v{font-size:17px; font-weight:500; margin-top:3px; display:flex; align-items:center; gap:7px}
+  .sdot{width:8px; height:8px; border-radius:50%; display:inline-block}
+  .warnrow{font-family:"IBM Plex Mono",monospace; font-size:12.5px; color:var(--warn);
+    margin:-14px 0 24px}
+  /* report body */
+  .report h2{font-family:Fraunces,serif; font-weight:500; font-size:22px;
+    letter-spacing:-.01em; margin:30px 0 8px; padding-top:18px; border-top:1px solid var(--line)}
+  .report h2:first-child{border-top:0; padding-top:0; margin-top:0}
+  .report p{margin:0 0 14px; color:#26282E}
+  .report ul{margin:0 0 14px; padding-left:20px}
+  .report a{color:var(--accent-ink)}
+  .report code{font-family:"IBM Plex Mono",monospace; font-size:.9em; color:var(--accent-ink);
+    background:var(--surface-2); padding:1px 5px; border-radius:5px}
+  /* sources */
+  .sources{margin-top:30px; padding-top:20px; border-top:1px solid var(--line)}
+  .sources .k{font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--faint); margin-bottom:12px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{font-size:13px; color:#33352C; background:var(--surface); border:1px solid var(--line);
+    border-radius:999px; padding:6px 12px}
+  footer{margin-top:56px; color:var(--faint); font-size:12.5px; text-align:center}
+  @media (prefers-reduced-motion:reduce){*{animation:none !important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef } = React;
+
+// Point this at your FastAPI backend.
+const API = "http://localhost:8000";
+
+function faithColor(f){
+  if (f == null) return "var(--faint)";
+  if (f >= 0.85) return "var(--good)";
+  if (f >= 0.7)  return "var(--warn)";
+  return "var(--bad)";
+}
+function fmtCost(c){ return c == null ? "—" : "$" + Number(c).toFixed(4); }
+function fmtLatency(l){
+  const t = l && (l.total != null ? l.total : null);
+  return t == null ? "—" : Math.round(t) + " ms";
+}
+function stripFooter(md){
+  const i = md.indexOf("\n\n---\n_Report quality_");
+  return i === -1 ? md : md.slice(0, i);
+}
+
+function Strip({ r }){
+  const cells = [
+    { k:"Faithfulness", v:(r.faithfulness==null?"—":Number(r.faithfulness).toFixed(2)), dot:faithColor(r.faithfulness) },
+    { k:"Cost", v:fmtCost(r.cost_usd) },
+    { k:"Latency", v:fmtLatency(r.latency_ms) },
+    { k:"Sources", v:(r.sources ? r.sources.length : 0) },
+  ];
+  return (
+    <div className="strip">
+      {cells.map((c,i)=>(
+        <div className="cell" key={i}>
+          <div className="k">{c.k}</div>
+          <div className="v">
+            {c.dot && <span className="sdot" style={{background:c.dot}}></span>}
+            {c.v}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Result({ r }){
+  const html = marked.parse(stripFooter(r.report_markdown || ""));
+  return (
+    <div className="result">
+      <div className="rhead">
+        <span className="ticker">{r.ticker}</span>
+        <span className="q">{r.question}</span>
+      </div>
+      <Strip r={r} />
+      {r.unavailable_sources && r.unavailable_sources.length > 0 &&
+        <div className="warnrow">unavailable: {r.unavailable_sources.join(", ")} — noted in the report, not fabricated</div>}
+      <div className="report" dangerouslySetInnerHTML={{__html: html}} />
+      {r.sources && r.sources.length > 0 &&
+        <div className="sources">
+          <div className="k">Sources</div>
+          <div className="chips">
+            {r.sources.map((s,i)=>(<span className="chip" key={i}>{s}</span>))}
+          </div>
+        </div>}
+    </div>
+  );
+}
+
+function App(){
+  const [q, setQ] = useState("");
+  const [file, setFile] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+  const fileRef = useRef(null);
+
+  async function run(e){
+    e.preventDefault();
+    if (!q.trim() || loading) return;
+    setLoading(true); setError(null);
+    try{
+      let res;
+      if (file){
+        const fd = new FormData();
+        fd.append("ticker", q.trim());
+        fd.append("question", "Provide a research overview.");
+        fd.append("file", file);
+        res = await fetch(API + "/research/upload", { method:"POST", body: fd });
+      } else {
+        res = await fetch(API + "/research", {
+          method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ question: q.trim() }),
+        });
+      }
+      if (!res.ok){
+        const detail = await res.json().catch(()=>({}));
+        throw new Error(detail.detail || ("Request failed (" + res.status + ")"));
+      }
+      setResult(await res.json());
+    } catch(err){
+      setError(err.message.includes("Failed to fetch")
+        ? "Can't reach the backend at " + API + ". Start it with: uvicorn app.main:app --reload"
+        : err.message);
+      setResult(null);
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <div className="wrap">
+      <p className="eyebrow">Equity Research</p>
+      <h1>A research note, sourced and scored.</h1>
+      <p className="lede">Enter a ticker or a question. The assistant pulls filings, news, and
+        market data, drafts a structured note, and scores how well every claim is grounded in its sources.</p>
+      <p className="disclaimer">Research tooling, not financial advice.</p>
+
+      <form onSubmit={run}>
+        <div className="bar">
+          <input type="text" value={q} onChange={e=>setQ(e.target.value)}
+            placeholder={file ? "Ticker for the uploaded document — e.g. AAPL" : "Ask about a company — e.g. “risks for AAPL” or “NVDA”"} />
+          <label className="attach">
+            {file ? <span className="filechip">{file.name}</span> : "Attach"}
+            <input ref={fileRef} type="file" accept=".pdf,.md,.txt"
+              onChange={e=>setFile(e.target.files[0] || null)} />
+          </label>
+          <button className="go" type="submit" disabled={loading || !q.trim()}>
+            {loading ? "Working…" : "Research"}
+          </button>
+        </div>
+        <div className="hint">
+          {file ? "Uploads research a document — type its ticker above. Clear by reloading."
+                : "Filings via SEC EDGAR · news & market via Finnhub."}
+        </div>
+      </form>
+
+      <div className="panel">
+        {loading && <div className="loading"><span className="dotpulse"></span>gathering sources, drafting, scoring faithfulness…</div>}
+        {error && !loading && <div className="err"><b>Couldn’t generate the note.</b> {error}</div>}
+        {result && !loading && <Result r={result} />}
+        {!result && !error && !loading &&
+          <div className="empty"><b>No note yet.</b> Enter a ticker or a question above to generate one.</div>}
+      </div>
+
+      <footer>Filings · News · Market → RAG → planner → faithfulness gate</footer>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

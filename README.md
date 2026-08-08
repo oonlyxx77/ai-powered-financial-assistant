@@ -327,3 +327,20 @@ latency — proven by `test_cache_hit_records_no_cost`. Every report now carries
 python -m tests.test_observability      # 13 tests
 # demo: run the same ticker twice -> second run hits caches (0 tokens, faster)
 ```
+
+### Checkpoint 3 (done): minimal UI
+
+`ui/index.html` — a single self-contained page (React via CDN, no build step) that
+submits a ticker / question / upload and renders the note with its sources and a
+monospace "instrument strip" (faithfulness · cost · latency · sources). Design is
+deliberately restrained: warm paper, ink, one teal accent; Fraunces for headings,
+Inter for UI, IBM Plex Mono for data.
+
+Run it:
+```bash
+uvicorn app.main:app --reload            # backend (CORS enabled for local dev)
+cd ui && python -m http.server 5173      # serve the UI
+# open http://localhost:5173
+```
+The UI calls the API at http://localhost:8000 (edit the `API` const in index.html
+to change). Works in fake mode out of the box; set real providers for live data.
