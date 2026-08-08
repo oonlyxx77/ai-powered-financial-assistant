@@ -24,3 +24,10 @@ openai>=1.30
 # First run downloads the model (~90MB for all-MiniLM-L6-v2). Recommended for
 # the Phase 1 retrieval eval.
 sentence-transformers>=2.7
+
+# --- distributed tracing (optional; only when TRACING_ENABLED=true) ---
+# Verify current versions on the OpenTelemetry Python docs before pinning.
+opentelemetry-api>=1.25
+opentelemetry-sdk>=1.25
+opentelemetry-instrumentation-fastapi>=0.46b0
+opentelemetry-exporter-otlp>=1.25

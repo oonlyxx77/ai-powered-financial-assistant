@@ -33,6 +33,17 @@ def test_returns_none_when_unresolvable() -> None:
     assert TickerResolver().resolve("tell me about the weather") is None
 
 
+def test_resolves_typo_company_name() -> None:
+    r = TickerResolver()
+    assert r.resolve("opportunity for Nvdia 2026") == "NVDA"   # transposed letters
+    assert r.resolve("how is Mircosoft doing") == "MSFT"       # transposed letters
+
+
+def test_fuzzy_does_not_match_ordinary_words() -> None:
+    # ordinary words must not be mistaken for a company
+    assert TickerResolver().resolve("what is the opportunity in 2026") is None
+
+
 def test_dollar_ticker_beats_name() -> None:
     # explicit symbol should win over a name mention
     assert TickerResolver().resolve("compare $MSFT to Apple") == "MSFT"
@@ -102,6 +113,8 @@ if __name__ == "__main__":
         ("test_resolves_company_name", test_resolves_company_name),
         ("test_resolves_bare_symbol", test_resolves_bare_symbol),
         ("test_returns_none_when_unresolvable", test_returns_none_when_unresolvable),
+        ("test_resolves_typo_company_name", test_resolves_typo_company_name),
+        ("test_fuzzy_does_not_match_ordinary_words", test_fuzzy_does_not_match_ordinary_words),
         ("test_dollar_ticker_beats_name", test_dollar_ticker_beats_name),
         ("test_ingest_markdown_upload", test_ingest_markdown_upload),
         ("test_ingest_txt_upload", test_ingest_txt_upload),

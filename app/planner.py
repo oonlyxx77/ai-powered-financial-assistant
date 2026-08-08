@@ -34,6 +34,7 @@ from .observability import (
     instrument_llm,
     instrument_tools,
 )
+from .observability.tracing import get_tracer
 from .providers import make_embedder, make_llm
 from .retrieval import make_retriever
 from .ticker import TickerResolver
@@ -46,6 +47,8 @@ DEFAULT_QUERY = (
     "and market outlook"
 )
 FAITHFULNESS_MIN = 0.7  # below this, the report is flagged
+
+_tracer = get_tracer("fra.planner")
 
 
 class ResearchPlanner:
@@ -83,7 +86,7 @@ class ResearchPlanner:
     ) -> Report:
         # observability: one meter + timer per request; caches/registry persist
         meter = UsageMeter()
-        tracker = LatencyTracker(self.metrics)
+        tracker = LatencyTracker(self.metrics, tracer=_tracer)
         if self.settings.observability_enabled:
             embedder = instrument_embedder(self.embedder, meter, self._embed_cache, self._embed_model)
             llm = instrument_llm(self.llm, meter, self._llm_cache, self._llm_model)
@@ -154,6 +157,15 @@ class ResearchPlanner:
         report.cost_usd = meter.cost_usd()
         report.tokens = meter.total_tokens()
         report.latency_ms = {**tracker.stages(), "total": tracker.total_ms()}
+
+        from .observability.tracing import annotate_current_span
+        annotate_current_span(
+            ticker=report.ticker,
+            cost_usd=report.cost_usd,
+            tokens=report.tokens,
+            faithfulness=report.faithfulness,
+            unavailable_sources=",".join(report.unavailable_sources) or "none",
+        )
 
         # 7. append a short quality footer (demoable; also surfaces degradation)
         report.markdown += self._quality_footer(report)

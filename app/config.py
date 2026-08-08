@@ -83,6 +83,13 @@ class Settings:
     cache_maxsize: int = int(os.getenv("CACHE_MAXSIZE", "2048"))
     tool_cache_ttl_seconds: float = float(os.getenv("TOOL_CACHE_TTL_SECONDS", "300"))
 
+    # Phase 3: distributed tracing (OpenTelemetry). Off by default — zero cost
+    # and no dependency until you turn it on.
+    tracing_enabled: bool = os.getenv("TRACING_ENABLED", "false").lower() == "true"
+    otel_service_name: str = os.getenv("OTEL_SERVICE_NAME", "financial-research-assistant")
+    otel_exporter: str = os.getenv("OTEL_EXPORTER", "otlp")  # "otlp" | "console"
+    otel_endpoint: str = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+
 
 def get_settings() -> Settings:
     return Settings()
