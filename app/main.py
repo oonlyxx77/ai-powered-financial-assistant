@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .ingestion import load_uploaded_document
 from .planner import ResearchPlanner
+from .observability.tracing import tracing_status as _tracing_status
 from .schemas import ResearchRequest, ResearchResponse, SourceRef
 
 app = FastAPI(title="Financial Research Assistant")
@@ -33,13 +34,33 @@ app.add_middleware(
 # One planner instance for the process. It gathers context per request via tools.
 planner = ResearchPlanner()
 
+# Phase 3: distributed tracing (optional). No-op unless TRACING_ENABLED=true and
+# the opentelemetry packages are installed. Guarded so it can never break startup.
+try:
+    from .observability.tracing import setup_tracing
+
+    if setup_tracing(planner.settings):
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor().instrument_app(app)
+except Exception:  # noqa: BLE001
+    pass
+
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health() -> dict:
+    # report each tool's ACTUAL provider (Real* vs Fake*), since per-tool
+    # overrides mean the top-level TOOLS_PROVIDER can be misleading.
+    tools = {
+        t.name: ("real" if type(t).__name__.startswith("Real") else "fake")
+        for t in planner.tools
+    }
     return {
         "status": "ok",
         "provider_mode": planner.settings.provider_mode,
-        "tools_provider": planner.settings.tools_provider,
+        "embedding_provider": planner.settings.embedding_provider,
+        "tools": tools,
+        "tracing": _tracing_status(),
     }
 
 

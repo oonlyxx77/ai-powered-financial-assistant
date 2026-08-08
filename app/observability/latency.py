@@ -20,6 +20,11 @@ from collections import defaultdict
 from contextlib import contextmanager
 
 
+@contextmanager
+def _nullspan():
+    yield None
+
+
 class MetricsRegistry:
     def __init__(self) -> None:
         self._samples: dict[str, list[float]] = defaultdict(list)
@@ -47,15 +52,22 @@ class MetricsRegistry:
 
 
 class LatencyTracker:
-    def __init__(self, registry: MetricsRegistry | None = None) -> None:
+    def __init__(self, registry: MetricsRegistry | None = None, tracer=None) -> None:
         self._registry = registry
+        self._tracer = tracer  # optional OTel tracer; each stage becomes a span
         self._stages: dict[str, float] = {}
 
     @contextmanager
     def stage(self, name: str):
         start = time.perf_counter()
+        span_cm = (
+            self._tracer.start_as_current_span(name)
+            if self._tracer is not None
+            else _nullspan()
+        )
         try:
-            yield
+            with span_cm:
+                yield
         finally:
             ms = (time.perf_counter() - start) * 1000.0
             self._stages[name] = self._stages.get(name, 0.0) + ms

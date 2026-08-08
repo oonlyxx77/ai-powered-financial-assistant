@@ -344,3 +344,26 @@ cd ui && python -m http.server 5173      # serve the UI
 ```
 The UI calls the API at http://localhost:8000 (edit the `API` const in index.html
 to change). Works in fake mode out of the box; set real providers for live data.
+
+### Tracing (OpenTelemetry, optional)
+
+`app/observability/tracing.py` adds distributed tracing: each research request
+becomes a waterfall of spans (gather → index → retrieve → generate →
+faithfulness), with cost/tokens/faithfulness attached as span attributes. It's
+off by default and NO-OP unless enabled and the otel packages are installed —
+the whole app and all tests run without it.
+
+```bash
+pip install opentelemetry-api opentelemetry-sdk \
+            opentelemetry-instrumentation-fastapi opentelemetry-exporter-otlp
+
+docker compose -f docker-compose.otel.yml up -d      # Jaeger UI at :16686
+
+export TRACING_ENABLED=true OTEL_EXPORTER=otlp \
+       OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+uvicorn app.main:app            # NOTE: no --reload (it breaks OTel instrumentation)
+```
+
+Make a couple of `/research` calls, then open http://localhost:16686, pick the
+`financial-research-assistant` service, and inspect a trace's span timeline.
+For a quick look with no backend, set `OTEL_EXPORTER=console` instead.

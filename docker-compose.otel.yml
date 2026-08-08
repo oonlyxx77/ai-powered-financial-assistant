@@ -1,0 +1,22 @@
+# Jaeger all-in-one — a trace backend for local development.
+#   docker compose -f docker-compose.otel.yml up -d
+#   open http://localhost:16686   (Jaeger UI)
+#   docker compose -f docker-compose.otel.yml down
+#
+# Jaeger receives OTLP natively on 4317 (gRPC) / 4318 (HTTP). Point the app at it:
+#   TRACING_ENABLED=true
+#   OTEL_EXPORTER=otlp
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+#
+# If "all-in-one:latest" ever fails to pull, use the Jaeger v2 image instead:
+#   image: jaegertracing/jaeger:2.11.0   (also native OTLP, same ports)
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: fra-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4317:4317"     # OTLP gRPC
+      - "4318:4318"     # OTLP HTTP

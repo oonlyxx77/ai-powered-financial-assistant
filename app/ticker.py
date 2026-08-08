@@ -13,6 +13,7 @@ back it with a proper symbol-search API. LLM extraction is the graceful catch-al
 """
 from __future__ import annotations
 
+import difflib
 import re
 
 # Minimal name -> ticker table. Extend or replace with a real lookup service.
@@ -49,6 +50,11 @@ class TickerResolver:
             if re.search(rf"\b{re.escape(name)}\b", lowered):
                 return NAME_TO_TICKER[name]
 
+        # 2b. fuzzy name match — tolerate typos like "Nvdia" -> "nvidia".
+        fuzzy = self._fuzzy_name(lowered)
+        if fuzzy:
+            return fuzzy
+
         # 3. bare all-caps token
         m = re.search(r"\b([A-Z]{1,5})\b", text)
         if m:
@@ -57,6 +63,17 @@ class TickerResolver:
         # 4. optional LLM extraction
         if self._llm is not None:
             return self._llm_extract(text)
+        return None
+
+    def _fuzzy_name(self, lowered: str) -> str | None:
+        """Match single-word company names allowing small typos.
+        Only alphabetic tokens of length >= 4 are considered, with a high
+        similarity cutoff, to avoid matching ordinary words."""
+        single_word_names = [n for n in NAME_TO_TICKER if " " not in n]
+        for token in re.findall(r"[a-z]{4,}", lowered):
+            match = difflib.get_close_matches(token, single_word_names, n=1, cutoff=0.8)
+            if match:
+                return NAME_TO_TICKER[match[0]]
         return None
 
     def _llm_extract(self, text: str) -> str | None:
