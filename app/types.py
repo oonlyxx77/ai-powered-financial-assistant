@@ -45,3 +45,7 @@ class Report:
     market_included: bool = False
     faithfulness: Optional[float] = None
     citation_coverage: Optional[float] = None
+    # Phase 3 observability
+    cost_usd: Optional[float] = None
+    tokens: Optional[int] = None
+    latency_ms: dict = field(default_factory=dict)

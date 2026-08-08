@@ -36,3 +36,6 @@ class ResearchResponse(BaseModel):
     retrieved: list[SourceRef]
     unavailable_sources: list[str] = []
     faithfulness: float | None = None
+    cost_usd: float | None = None
+    tokens: int | None = None
+    latency_ms: dict = {}

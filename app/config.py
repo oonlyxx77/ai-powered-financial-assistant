@@ -78,6 +78,11 @@ class Settings:
     stream_tickers: str = os.getenv("STREAM_TICKERS", "AAPL,MSFT,NVDA,JPM")
     live_news_k: int = int(os.getenv("LIVE_NEWS_K", "3"))
 
+    # Phase 3: observability (cost / latency / caching)
+    observability_enabled: bool = os.getenv("OBSERVABILITY_ENABLED", "true").lower() == "true"
+    cache_maxsize: int = int(os.getenv("CACHE_MAXSIZE", "2048"))
+    tool_cache_ttl_seconds: float = float(os.getenv("TOOL_CACHE_TTL_SECONDS", "300"))
+
 
 def get_settings() -> Settings:
     return Settings()

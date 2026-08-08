@@ -33,6 +33,19 @@ def health() -> dict[str, str]:
     }
 
 
+@app.get("/metrics")
+def metrics() -> dict:
+    """p50/p95 latency per stage + cache stats (accumulated across requests)."""
+    return {
+        "latency": planner.metrics.snapshot(),
+        "cache": {
+            "embeddings": planner._embed_cache.stats(),
+            "llm": planner._llm_cache.stats(),
+            "tools": planner._tool_cache.stats(),
+        },
+    }
+
+
 @app.post("/research", response_model=ResearchResponse)
 def research(req: ResearchRequest) -> ResearchResponse:
     try:
@@ -53,6 +66,9 @@ def research(req: ResearchRequest) -> ResearchResponse:
         ],
         unavailable_sources=report.unavailable_sources,
         faithfulness=report.faithfulness,
+        cost_usd=report.cost_usd,
+        tokens=report.tokens,
+        latency_ms=report.latency_ms,
     )
 
 
@@ -87,4 +103,7 @@ async def research_with_upload(
         ],
         unavailable_sources=report.unavailable_sources,
         faithfulness=report.faithfulness,
+        cost_usd=report.cost_usd,
+        tokens=report.tokens,
+        latency_ms=report.latency_ms,
     )
