@@ -266,3 +266,64 @@ print('market:', RealMarketTool(s.finnhub_api_key).fetch('AAPL').market)
 
 With `FILINGS_PROVIDER=real` too, all three tools are live and Phase 2 is fully
 real: real 10-K + real news + real market -> planner -> (real) LLM -> faithfulness gate.
+
+## Phase 3 — production & streaming
+
+### Checkpoint 1 (done): streaming ingestion
+
+Live news flows through a message bus into a persistent index, so retrieval
+reflects news that arrived AFTER the app started.
+
+```
+NewsProducer --(Document)--> StreamBus --(poll)--> NewsIngestConsumer --> LiveNewsIndex
+                              (Kafka /                                     (persistent,
+                               in-memory)                                   upsert by id)
+                                                                               |
+                                        ResearchPlanner reads fresh hits <-----+
+```
+
+- `app/streaming/` — `StreamBus` (InMemory fake + Kafka real), `NewsProducer`,
+  `NewsIngestConsumer`, `LiveNewsIndex` (idempotent upsert so redelivered
+  messages don't duplicate).
+- The planner takes an optional `live_index` and merges fresh news into retrieval.
+
+Offline demo (in-memory bus, one process):
+```bash
+python -m scripts.stream_demo      # watch fresh news become retrievable
+python -m tests.test_streaming
+```
+
+Real Kafka (two workers + a broker):
+```bash
+docker compose -f docker-compose.kafka.yml up -d
+export STREAM_PROVIDER=kafka KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+export NEWS_PROVIDER=real FINNHUB_API_KEY=your_key   # real headlines
+python -m scripts.stream_worker producer   # terminal 1: publish news
+python -m scripts.stream_worker consumer   # terminal 2: ingest into the index
+```
+
+Note: with real Kafka the producer/consumer are separate processes; the
+in-memory bus only shares state within ONE process (that's what the demo uses).
+For the API to see the live index, the consumer's index must be shared with the
+planner process — in production that shared store is pgvector (Phase 3 item 5).
+
+### Checkpoint 2 (done): production hygiene — cost / latency / caching
+
+`app/observability/` adds three composable pieces:
+- **Cost** (`cost.py`): a `UsageMeter` records token usage per report and prices
+  it via a table; `MeteredEmbedder`/`MeteredLLM` report usage on each real call.
+- **Latency** (`latency.py`): a `LatencyTracker` times each planner stage
+  (gather / index / retrieve / generate / faithfulness); a `MetricsRegistry`
+  accumulates p50/p95 across requests.
+- **Caching** (`cache.py`): an LRU `InMemoryCache`; `CachingEmbedder`/`CachingLLM`/
+  `CachingTool` skip repeated work.
+
+Composition: `caching( metered( real ) )`, so a cache HIT records no cost and no
+latency — proven by `test_cache_hit_records_no_cost`. Every report now carries
+`cost_usd`, `tokens`, and per-stage `latency_ms`; `GET /metrics` exposes p50/p95
++ cache stats.
+
+```bash
+python -m tests.test_observability      # 13 tests
+# demo: run the same ticker twice -> second run hits caches (0 tokens, faster)
+```

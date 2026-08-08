@@ -27,6 +27,11 @@ class VectorStore(ABC):
     def search(self, query_vector: list[float], k: int) -> list[RetrievedChunk]:
         raise NotImplementedError
 
+    def upsert(self, chunks: list[Chunk]) -> None:
+        """Insert-or-replace by chunk id. Default falls back to add(); stores
+        used for streaming should override to dedupe (messages get redelivered)."""
+        self.add(chunks)
+
     @abstractmethod
     def clear(self) -> None:
         raise NotImplementedError
@@ -42,6 +47,16 @@ class InMemoryVectorStore(VectorStore):
             if c.embedding is None:
                 raise ValueError(f"chunk {c.id} has no embedding")
         self._chunks.extend(chunks)
+        self._rebuild_matrix()
+
+    def upsert(self, chunks: list[Chunk]) -> None:
+        """Insert-or-replace by chunk id (idempotent for redelivered messages)."""
+        for c in chunks:
+            if c.embedding is None:
+                raise ValueError(f"chunk {c.id} has no embedding")
+        incoming = {c.id: c for c in chunks}
+        self._chunks = [c for c in self._chunks if c.id not in incoming]
+        self._chunks.extend(incoming.values())
         self._rebuild_matrix()
 
     def _rebuild_matrix(self) -> None:

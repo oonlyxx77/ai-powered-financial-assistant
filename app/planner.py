@@ -25,6 +25,15 @@ import re
 from . import report as report_mod
 from .config import Settings, get_settings
 from .indexing import build_corpus_from_documents
+from .observability import (
+    InMemoryCache,
+    LatencyTracker,
+    MetricsRegistry,
+    UsageMeter,
+    instrument_embedder,
+    instrument_llm,
+    instrument_tools,
+)
 from .providers import make_embedder, make_llm
 from .retrieval import make_retriever
 from .ticker import TickerResolver
@@ -40,13 +49,31 @@ FAITHFULNESS_MIN = 0.7  # below this, the report is flagged
 
 
 class ResearchPlanner:
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, live_index=None) -> None:
         self.settings = settings or get_settings()
         self.embedder = make_embedder(self.settings)
         self.llm = make_llm(self.settings)
         self.tools = make_tools(self.settings)
         llm_for_extraction = self.llm if self.settings.provider_mode == "openai" else None
         self.ticker_resolver = TickerResolver(llm=llm_for_extraction)
+        # Phase 3: optional stream of fresh news, updated out-of-band by the
+        # ingest consumer. If present, its hits are merged into retrieval.
+        self.live_index = live_index
+
+        # Phase 3 observability: caches PERSIST across requests (that's the point
+        # of caching), the metrics registry accumulates p50/p95 across requests.
+        self.metrics = MetricsRegistry()
+        self._embed_cache = InMemoryCache(self.settings.cache_maxsize)
+        self._llm_cache = InMemoryCache(self.settings.cache_maxsize)
+        self._tool_cache = InMemoryCache(self.settings.cache_maxsize)
+        self._embed_model = (
+            self.settings.embedding_model
+            if self.settings.embedding_provider == "openai"
+            else self.settings.embedding_provider  # fake/local -> $0 in the price table
+        )
+        self._llm_model = (
+            self.settings.llm_model if self.settings.provider_mode == "openai" else "fake"
+        )
 
     def research(
         self,
@@ -54,29 +81,50 @@ class ResearchPlanner:
         ticker: str | None = None,
         extra_documents: list[Document] | None = None,
     ) -> Report:
+        # observability: one meter + timer per request; caches/registry persist
+        meter = UsageMeter()
+        tracker = LatencyTracker(self.metrics)
+        if self.settings.observability_enabled:
+            embedder = instrument_embedder(self.embedder, meter, self._embed_cache, self._embed_model)
+            llm = instrument_llm(self.llm, meter, self._llm_cache, self._llm_model)
+            tools = instrument_tools(self.tools, self._tool_cache, self.settings.tool_cache_ttl_seconds)
+        else:
+            embedder, llm, tools = self.embedder, self.llm, self.tools
+
         # 1. resolve ticker
         resolved = (ticker or self.ticker_resolver.resolve(question_or_ticker) or "").upper()
         if not resolved:
             raise ValueError("Could not determine a ticker. Pass `ticker` explicitly.")
 
         # 2. gather external context (text + structured), degrading on failure
-        bundle = gather_context(resolved, self.tools)
+        with tracker.stage("gather"):
+            bundle = gather_context(resolved, tools)
         documents = list(bundle.documents)
         if extra_documents:  # e.g. an uploaded PDF (checkpoint: PDF ingestion)
             documents.extend(extra_documents)
 
         # 3. RAG over the text documents
-        chunks, store = build_corpus_from_documents(documents, self.settings, self.embedder)
+        with tracker.stage("index"):
+            chunks, store = build_corpus_from_documents(documents, self.settings, embedder)
         retriever = make_retriever(
             self.settings.retrieval_strategy,
-            embedder=self.embedder,
+            embedder=embedder,
             vector_store=store,
             chunks=chunks,
             fetch_k=self.settings.fetch_k,
             rrf_k=self.settings.rrf_k,
         )
         query = self._query_for(question_or_ticker, resolved)
-        retrieved = retriever.retrieve(query, k=self.settings.top_k) if chunks else []
+        with tracker.stage("retrieve"):
+            retrieved = retriever.retrieve(query, k=self.settings.top_k) if chunks else []
+
+            # merge fresh streamed news (if a live index is attached), deduping by id
+            if self.live_index is not None:
+                seen = {rc.chunk.id for rc in retrieved}
+                for rc in self.live_index.search(query, k=self.settings.live_news_k):
+                    if rc.chunk.ticker == resolved and rc.chunk.id not in seen:
+                        retrieved.append(rc)
+                        seen.add(rc.chunk.id)
 
         # 4. structured market data -> an extra citable source (injected, not retrieved)
         if bundle.market is not None:
@@ -85,7 +133,8 @@ class ResearchPlanner:
         # 5. draft
         unavailable = self._unavailable_labels(bundle.failures)
         system, user = report_mod.build_prompt(query, retrieved, unavailable=unavailable)
-        markdown = self.llm.generate(system, user)
+        with tracker.stage("generate"):
+            markdown = llm.generate(system, user)
 
         report = Report(
             ticker=resolved,
@@ -97,8 +146,14 @@ class ResearchPlanner:
             market_included=bundle.market is not None,
         )
 
-        # 6. faithfulness gate
-        self._apply_faithfulness_gate(report)
+        # 6. faithfulness gate (uses the instrumented llm so its cost is counted)
+        with tracker.stage("faithfulness"):
+            self._apply_faithfulness_gate(report, llm)
+
+        # attach observability results
+        report.cost_usd = meter.cost_usd()
+        report.tokens = meter.total_tokens()
+        report.latency_ms = {**tracker.stages(), "total": tracker.total_ms()}
 
         # 7. append a short quality footer (demoable; also surfaces degradation)
         report.markdown += self._quality_footer(report)
@@ -126,8 +181,8 @@ class ResearchPlanner:
         # failures look like "news: RuntimeError: ...". Keep the tool name.
         return [f.split(":", 1)[0].strip() for f in failures]
 
-    def _apply_faithfulness_gate(self, report: Report) -> None:
-        judge = self._make_judge()
+    def _apply_faithfulness_gate(self, report: Report, llm) -> None:
+        judge = self._make_judge(llm)
         # lazy import to avoid a hard app -> eval dependency at module load
         from eval.faithfulness import evaluate_report
 
@@ -135,11 +190,11 @@ class ResearchPlanner:
         report.faithfulness = (n_supported / n_cited) if n_cited else None
         report.citation_coverage = (n_cited / n_claims) if n_claims else None
 
-    def _make_judge(self):
+    def _make_judge(self, llm):
         from eval.faithfulness import LexicalJudge, LLMJudge
 
         if self.settings.provider_mode == "openai":
-            return LLMJudge(self.llm)
+            return LLMJudge(llm)
         return LexicalJudge()
 
     def _quality_footer(self, report: Report) -> str:
@@ -151,5 +206,9 @@ class ResearchPlanner:
             lines.append(f"- citation coverage: {report.citation_coverage:.2f}")
         if report.unavailable_sources:
             lines.append(f"- unavailable sources: {', '.join(report.unavailable_sources)}")
+        if report.cost_usd is not None:
+            lines.append(f"- cost: ${report.cost_usd:.4f} ({report.tokens} tokens)")
+        if report.latency_ms:
+            lines.append(f"- latency: {report.latency_ms.get('total', 0):.0f} ms")
         lines.append("- _This is research tooling, not financial advice._")
         return "\n".join(lines)
