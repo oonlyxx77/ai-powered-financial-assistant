@@ -111,7 +111,10 @@
 const { useState, useRef } = React;
 
 // Point this at your FastAPI backend.
-const API = "http://localhost:8000";
+// Live API on AWS (ECS Express). To run against a local backend instead,
+// append ?api=http://localhost:8000 to the page URL, or edit this default.
+const DEFAULT_API = "https://fr-cc3fc33ad5854d19a14b07b5a026714c.ecs.us-east-1.on.aws";
+const API = new URLSearchParams(location.search).get("api") || DEFAULT_API;
 
 function faithColor(f){
   if (f == null) return "var(--faint)";
