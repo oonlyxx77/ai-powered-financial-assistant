@@ -1,0 +1,12 @@
+# Production API image deps only. Excludes heavy/local-only extras:
+#   - sentence-transformers / torch  (local embeddings; use EMBEDDING_PROVIDER=openai in prod)
+#   - kafka-python                    (streaming worker runs separately, not in the API)
+#   - opentelemetry-*                 (add back if you enable tracing in prod)
+numpy>=1.26
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+python-multipart>=0.0.9
+requests>=2.31
+openai>=1.30
+pypdf>=4.0

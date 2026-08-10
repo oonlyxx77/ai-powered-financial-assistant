@@ -22,11 +22,12 @@ from .schemas import ResearchRequest, ResearchResponse, SourceRef
 
 app = FastAPI(title="Financial Research Assistant")
 
-# Dev-only: allow the local UI (served on any localhost port) to call the API.
-# Tighten allow_origins to your real origin before any non-local deployment.
+# CORS origins from config: "*" for local dev, or your real UI origin in prod.
+from .config import get_settings as _get_settings
+_origins = [o.strip() for o in _get_settings().cors_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_origins or ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

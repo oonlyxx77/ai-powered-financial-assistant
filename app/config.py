@@ -90,6 +90,10 @@ class Settings:
     otel_exporter: str = os.getenv("OTEL_EXPORTER", "otlp")  # "otlp" | "console"
     otel_endpoint: str = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
 
+    # Deployment: comma-separated allowed CORS origins. "*" is fine for local dev;
+    # set to your real UI origin (e.g. https://app.example.com) in production.
+    cors_origins: str = os.getenv("CORS_ORIGINS", "*")
+
 
 def get_settings() -> Settings:
     return Settings()

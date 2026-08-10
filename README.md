@@ -1,11 +1,45 @@
-# Financial Research Assistant — Phase 0
+# Financial Research Assistant
 
-A thin, end-to-end RAG slice: given a ticker or question, retrieve relevant
-source excerpts and generate a structured, **cited** research note.
+An **agentic RAG** system for equity research. Given a ticker, a question, or an
+uploaded PDF, it resolves the company, gathers real data (SEC filings, news,
+market), runs retrieval over the text while injecting structured market data,
+and a **planner** drafts a structured, **cited** research note — then a runtime
+**faithfulness gate** scores how well every claim is grounded in its sources,
+and the system **degrades gracefully** when a data source is unavailable.
 
-Phase 0 runs **fully offline** with deterministic "fake" providers — no API key,
-no database, no network — so the entire pipeline is testable before you spend a
-cent. Flipping one env var swaps in real models.
+Report sections: Executive Summary, Business Overview, Key Opportunities, Key
+Risks, Recent News Context, Market Snapshot, Bull Case, Bear Case, Sources.
+
+![alt text](image.png)
+
+**Read-only research only** — the system never executes trades.
+
+Built in phases, all done, **77 tests passing offline**, and **deployed live on
+AWS** (ECS Express / Fargate) in real mode.
+
+- **Phase 0** — end-to-end RAG slice with `[S#]` citations, fully offline via
+  deterministic fake providers.
+- **Phase 1** — retrieval eval harness (golden set + Hit@k/Recall@k/MRR/nDCG),
+  four retrieval strategies (dense, BM25, hybrid/RRF, rerank), a real local
+  embedder swap, and a faithfulness evaluator.
+- **Phase 2** — a per-tool layer (filings/news/market, fake+real), the
+  `ResearchPlanner` (orchestration, market-as-citable-source, runtime
+  faithfulness gate, graceful degradation), ticker resolution with typo
+  tolerance, PDF upload, and **real tools** (SEC EDGAR filings; Finnhub news +
+  market).
+- **Phase 3** — streaming ingestion (Kafka bus + producer/consumer + live news
+  index), production hygiene (per-report cost + p50/p95 latency + caching),
+  OpenTelemetry tracing, a single-file UI, and a containerized AWS deployment.
+
+## The one idea that runs through everything
+
+**Every external dependency sits behind an interface with a FAKE (offline,
+deterministic) and a REAL implementation** — embedder, LLM, vector store, each
+tool, the message bus, the faithfulness judge, and the tracer. The whole system
+runs and is tested with no keys and no network; swapping fake → real is one
+class each, chosen by config. That's why 77 tests pass in a sandbox with no
+internet, and why "add real data" never meant a rewrite.
+
 
 ## What works right now
 
@@ -367,3 +401,81 @@ uvicorn app.main:app            # NOTE: no --reload (it breaks OTel instrumentat
 Make a couple of `/research` calls, then open http://localhost:16686, pick the
 `financial-research-assistant` service, and inspect a trace's span timeline.
 For a quick look with no backend, set `OTEL_EXPORTER=console` instead.
+
+---
+
+## Deployment & operations (AWS ECS Express / Fargate)
+
+The API is containerized (`Dockerfile`, slim prod deps in `requirements-prod.txt`)
+and deployed on **Amazon ECS Express Mode** (Fargate) behind an ALB with HTTPS.
+Secrets (OpenAI / Finnhub keys, SEC user-agent) live in **AWS Secrets Manager**
+and are injected at runtime; keys are never baked into the image.
+
+- Service: `fra-api-97fb` in cluster `default`, region `us-east-1`
+- Image: `<account>.dkr.ecr.us-east-1.amazonaws.com/fra-api:latest`
+- Endpoint: the service's `…ecs.us-east-1.on.aws` URL (cert-valid; the raw ALB
+  `…elb.amazonaws.com` name will show a cert-hostname warning — use the `on.aws` one)
+
+### Turn the service on / off (Fargate bills while running)
+
+```bash
+SVC="--cluster default --service fra-api-97fb --region us-east-1"
+aws ecs update-service $SVC --desired-count 1     # ON  (~1–2 min to be ready)
+aws ecs update-service $SVC --desired-count 0     # OFF (URL returns 503 until back on)
+aws ecs describe-services --cluster default --services fra-api-97fb --region us-east-1 \
+  --query "services[0].{running:runningCount,desired:desiredCount}"
+```
+
+There's no wake-on-request in plain ECS, so the workflow for a demo is: scale to
+1 before showing it, scale to 0 when done.
+
+### Verify it's live
+
+```bash
+URL="https://<your-service>.ecs.us-east-1.on.aws"
+curl -s "$URL/health" | python3 -m json.tool        # want provider_mode: openai, tools: real
+curl -s -X POST "$URL/research" -H "Content-Type: application/json" \
+  -d '{"question":"risk for MU"}' | python3 -m json.tool
+```
+`/docs` (Swagger) is the zero-setup demo. `cost_usd > 0` on a report confirms the
+real model actually ran.
+
+### Ship a code change (rebuild → push → redeploy)
+
+```bash
+ACCOUNT=<id>; AWS_REGION=us-east-1
+REPO=$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/fra-api
+aws ecr get-login-password --region $AWS_REGION \
+  | docker login --username AWS --password-stdin $ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com
+docker buildx build --platform linux/amd64 -t fra-api .      # amd64 required for Fargate
+docker tag fra-api:latest $REPO:latest && docker push $REPO:latest
+aws ecs update-service --cluster default --service fra-api-97fb \
+  --force-new-deployment --region us-east-1                  # pull the new :latest
+```
+
+### The UI against the live API
+
+`ui/index.html` defaults to the live `on.aws` URL. Serve it and open it:
+```bash
+cd ui && python3 -m http.server 5173      # then open http://localhost:5173
+```
+Point it at a local backend instead with `?api=http://localhost:8000`. CORS is
+controlled by the `CORS_ORIGINS` env var (`*` for dev; set your real origin for
+anything public).
+
+### Debugging a failed deploy
+
+```bash
+aws ecs describe-services --cluster default --services fra-api-97fb --region us-east-1 \
+  --query "services[0].events[0:5].message"                 # plain-English failure reasons
+aws logs tail /ecs/fra-api --region us-east-1 --since 15m   # container logs / tracebacks
+```
+Two deployments stuck with the new one at `running: 0` = the new task is failing
+(secrets ARN typo, missing read permission, or a crash) — the events/logs name it.
+
+### Cost guardrails
+
+A **zero-spend budget** alerts on any charge; Cost Anomaly Detection is on by
+default. Fargate at `desired-count 1` bills continuously — scale to 0 between
+demos. Secrets Manager is ~$0.40/secret/month (SSM Parameter Store is a cheaper
+alternative).
